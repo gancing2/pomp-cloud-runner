@@ -1,0 +1,62 @@
+name: POMP Female N Step 01 — Head and Torso Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-female-n-step-01
+  cancel-in-progress: false
+
+jobs:
+  build-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the private AI-Game review branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: review/pomp-female-n-cut-preview
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore cached Python packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-pillow-v1
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check --no-warn-script-location pillow
+
+      - name: Rebuild accepted female N crop from locked master
+        working-directory: AI-Game
+        run: python scripts/tools/build_pomp_female_n_crop_review.py
+
+      - name: Split head and torso
+        working-directory: AI-Game
+        run: python scripts/tools/split_pomp_female_n_head_torso.py
+
+      - name: Publish preview output to the private review branch
+        working-directory: AI-Game
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-01-head-torso/
+          if ! git diff --cached --quiet; then
+            git commit -m "POMP: publish female N head torso step 01 review"
+            git push origin HEAD:review/pomp-female-n-cut-preview
+          else
+            echo "No preview changes to publish."
+          fi
