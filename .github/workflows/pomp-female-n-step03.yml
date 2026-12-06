@@ -61,3 +61,5 @@ jobs:
 # Regenerate the complete Step 03 documentation and versioned review package.
 
 # Rebuild after fixing generated README line breaks.
+
+# Rebuild Step 03 with resilient version manifest parsing.
