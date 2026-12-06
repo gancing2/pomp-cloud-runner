@@ -57,3 +57,5 @@ jobs:
 # Trigger Step 03 draft after preserving v001 and allocating the next version.
 
 # Regenerate Step 03 after adding the exact ownership mask output.
+
+# Regenerate the complete Step 03 documentation and versioned review package.
