@@ -51,3 +51,5 @@ jobs:
             echo "No Step 03 output changes."
           fi
 # Step 03 script now applies explicit A/B pixel transfers after coarse masking.
+
+# Trigger a fresh draft build after version-allocation fix.
