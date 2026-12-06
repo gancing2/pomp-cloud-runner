@@ -55,3 +55,5 @@ jobs:
 # Trigger a fresh draft build after version-allocation fix.
 
 # Trigger Step 03 draft after preserving v001 and allocating the next version.
+
+# Regenerate Step 03 after adding the exact ownership mask output.
