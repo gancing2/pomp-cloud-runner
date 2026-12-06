@@ -15,11 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out the private AI-Game review branch
+      - name: Check out the isolated neck-boundary diagnostic test branch
         uses: actions/checkout@v4
         with:
           repository: gancing2/AI-Game
-          ref: review/pomp-female-n-cut-preview
+          ref: test/neck-boundary-color-map
           token: ${{ secrets.AI_GAME_TOKEN }}
           path: AI-Game
           persist-credentials: true
@@ -52,7 +52,7 @@ jobs:
         working-directory: AI-Game
         run: python scripts/tools/split_pomp_female_n_head_torso.py
 
-      - name: Publish preview output to the private review branch
+      - name: Publish diagnostic preview output to the isolated test branch
         working-directory: AI-Game
         run: |
           git config user.name "github-actions[bot]"
@@ -60,7 +60,7 @@ jobs:
           git add previews/female-n-parts-v1/step-01-head-torso/
           if ! git diff --cached --quiet; then
             git commit -m "POMP: publish female N head torso step 01 review"
-            git push origin HEAD:review/pomp-female-n-cut-preview
+            git push origin HEAD:test/neck-boundary-color-map
           else
             echo "No preview changes to publish."
           fi
