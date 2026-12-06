@@ -59,3 +59,5 @@ jobs:
 # Regenerate Step 03 after adding the exact ownership mask output.
 
 # Regenerate the complete Step 03 documentation and versioned review package.
+
+# Rebuild after fixing generated README line breaks.
