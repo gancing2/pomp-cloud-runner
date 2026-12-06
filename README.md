@@ -33,3 +33,7 @@ The workflow checks out `review/pomp-female-n-cut-preview` from the private repo
 Standard GitHub-hosted runners used by public repositories are currently free and unlimited. This does not make private-repository Actions free; private workflows must be migrated to run on this public runner before they stop consuming the private allowance.
 
 See [GitHub's runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and [billing documentation](https://docs.github.com/en/actions/concepts/billing-and-usage).
+
+## Generated README maintenance rule
+
+The Female N Step 02 workflow runs `scripts/tools/split_pomp_female_n_torso_waist.py`. That script **regenerates and overwrites** `previews/female-n-parts-v1/step-02-upper-lower/README.md` on every successful run, and the workflow commits the Step 02 output directory. Therefore, do not make durable documentation changes only in the generated README. Update the README template inside the Python script, then run the workflow and verify the generated README. The script preserves version snapshots, but the current README is regenerated from its template.
