@@ -1,0 +1,52 @@
+name: POMP Female N Step 03 — Right Arm Split
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pomp-female-n-step03.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-female-n-step03-right-arm
+  cancel-in-progress: false
+
+jobs:
+  build-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out AI-Game source branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: test/neck-boundary-color-map
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Validate and build Step 03 draft from accepted v008 upper body
+        working-directory: AI-Game
+        run: |
+          python -m py_compile scripts/tools/split_pomp_female_n_right_arm.py
+          python scripts/tools/split_pomp_female_n_right_arm.py
+      - name: Publish Step 03 review outputs
+        working-directory: AI-Game
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-03-right-arm/
+          if ! git diff --cached --quiet; then
+            git commit -m "POMP: publish female N Step 03 right arm draft"
+            git push origin HEAD:test/neck-boundary-color-map
+          else
+            echo "No Step 03 output changes."
+          fi
