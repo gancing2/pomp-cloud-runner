@@ -2,6 +2,11 @@ name: POMP Female N Step 01 — Head and Torso Preview
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/pomp-female-n-step01.yml
 
 permissions:
   contents: read
