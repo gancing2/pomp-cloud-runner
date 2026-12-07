@@ -45,6 +45,7 @@ jobs:
           git add artifacts/pomp-human-female-n/ previews/female-n-parts-v1/step-01-head-torso/ README.md
           if ! git diff --cached --quiet; then
             git commit -m "assets(2d-game-character): publish Step 01 review"
+            find . -type d -name __pycache__ -prune -exec rm -rf {} +
             git fetch origin feature/2d-game-character
             git rebase origin/feature/2d-game-character
             git push origin HEAD:feature/2d-game-character
