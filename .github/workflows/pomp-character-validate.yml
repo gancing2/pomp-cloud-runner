@@ -2,9 +2,6 @@ name: POMP Character — Validate and Refresh Dashboard
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/workflows/pomp-character-validate.yml]
 
 permissions:
   contents: read
@@ -73,6 +70,8 @@ jobs:
           git add references/characters/player/pomp-v1.0/ artifacts/pomp-human-female-n/ README.md
           if ! git diff --cached --quiet; then
             git commit -m "chore(2d-game-character): validate references and refresh dashboard"
+            git fetch origin feature/2d-game-character
+            git rebase origin/feature/2d-game-character
             git push origin HEAD:feature/2d-game-character
           else
             echo "Validation passed; Reference assets and Dashboard are already current."
