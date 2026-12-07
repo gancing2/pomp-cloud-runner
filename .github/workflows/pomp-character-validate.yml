@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add references/characters/player/pomp-v1.0/ artifacts/pomp-human-female-n/ README.md
+          git add references/characters/player/pomp-v1.0/ artifacts/ README.md
           if ! git diff --cached --quiet; then
             git commit -m "chore(2d-game-character): validate references and refresh dashboard"
             git fetch origin feature/2d-game-character
