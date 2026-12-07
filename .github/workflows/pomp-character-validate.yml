@@ -6,9 +6,6 @@ on:
   push:
     branches: [main]
     paths: [.github/workflows/pomp-character-validate.yml]
-  push:
-    branches: [main]
-    paths: [.github/workflows/pomp-character-validate.yml]
 
 permissions:
   contents: read
