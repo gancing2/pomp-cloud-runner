@@ -1,5 +1,5 @@
 name: POMP Character — Validate and Refresh Dashboard
-# Keep this public workflow as the validation entry point for the Character Feature.
+# Keep this public workflow as the validation entry point for the Character Feature, including its historical design index.
 
 on:
   workflow_dispatch:
