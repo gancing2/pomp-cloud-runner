@@ -1,4 +1,4 @@
-name: POMP Character — Validate and Refresh Dashboard
+name: AI-Game — Validate 2D Game Feature Hierarchy
 # Keep this public workflow as the validation entry point for the Character Feature, including its historical design index and current Step 01 acceptance state and Step 03 v013 duplicate manifest.
 
 on:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-game-character-validation
+  group: ai-game-feature-hierarchy-validation
   cancel-in-progress: false
 
 jobs:
@@ -167,3 +167,30 @@ jobs:
           path: AI-Game-3d-to-2d/build/web/
           if-no-files-found: error
           retention-days: 7
+  validate-parent-2d-game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out 2D Game parent Feature
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: feature/2d-game
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game-parent
+
+      - name: Install pinned OpenSpec CLI
+        shell: bash
+        env:
+          OPENSPEC_VERSION: "2.2.0"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/Fission-AI/OpenSpec/main/scripts/binary/install.sh \
+            --output "$RUNNER_TEMP/install-openspec.sh"
+          OPENSPEC_VERSION="$OPENSPEC_VERSION" sh "$RUNNER_TEMP/install-openspec.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/openspec" --version | grep -Fx "$OPENSPEC_VERSION"
+
+      - name: Validate 2D Game parent OpenSpec
+        working-directory: AI-Game-parent
+        run: openspec validate --all
