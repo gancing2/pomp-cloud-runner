@@ -45,6 +45,9 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "assets(2d-game-character): publish Step 02 review"
             find . -type d -name __pycache__ -prune -exec rm -rf {} +
+            git status --short
+            git clean -fd
+            git reset --hard HEAD
             git fetch origin feature/2d-game-character
             git rebase origin/feature/2d-game-character
             git push origin HEAD:feature/2d-game-character
