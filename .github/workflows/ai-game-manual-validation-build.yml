@@ -6,7 +6,7 @@ on:
       target_branch:
         description: "Private AI-Game branch to validate/build"
         required: true
-        default: "feature/2d-game-character"
+        default: "subfeature/2d-game/character"
         type: string
       task:
         description: "Choose the work to execute"
