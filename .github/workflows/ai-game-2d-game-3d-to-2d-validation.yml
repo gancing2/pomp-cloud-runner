@@ -3,9 +3,6 @@ name: AI-Game — Validate 3D-to-2D Child Feature
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/workflows/ai-game-2d-game-3d-to-2d-validation.yml]
 
 permissions:
   contents: read
