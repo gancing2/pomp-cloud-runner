@@ -151,7 +151,8 @@ jobs:
 
       - name: Validate project and import resources
         working-directory: AI-Game-3d-to-2d
-        run: "$GODOT_BIN" --headless --editor --path . --quit
+        run: |
+          "$GODOT_BIN" --headless --editor --path . --quit
 
       - name: Export Web build
         working-directory: AI-Game-3d-to-2d
