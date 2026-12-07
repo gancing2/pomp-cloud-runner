@@ -63,3 +63,5 @@ jobs:
 # Rebuild after fixing generated README line breaks.
 
 # Rebuild Step 03 with resilient version manifest parsing.
+
+# Trigger Step 03 after applying explicit pixel transfers on top of ownership mask.
