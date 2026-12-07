@@ -1,5 +1,5 @@
 name: AI-Game — Validate 2D Game Feature Hierarchy
-# Keep this public workflow as the validation entry point for the Character Feature, including its historical design index and current Step 01 acceptance state and Step 03 v013 duplicate manifest.
+# Keep this public workflow as the validation entry point for the Character Feature, including its historical design index and current Step 01 acceptance state and Step 03 v013 duplicate manifest, with explicit legacy-versus-new POMP reference labels.
 
 on:
   workflow_dispatch:
