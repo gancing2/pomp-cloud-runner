@@ -1,0 +1,117 @@
+name: AI-Game — Direct Branch Merge
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "dispatch/merge-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-direct-branch-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+
+      - name: Validate merge request
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/merge-requests/[^/]+\.json$' | tail -n 1 || true)"
+          if [[ -z "$request_file" || ! -f "$request_file" ]]; then
+            echo "No merge request JSON found in the triggering commit." >&2
+            exit 1
+          fi
+          jq -e '
+            .schema_version == 1 and
+            (.request_id | type == "string" and length > 0 and test("^[A-Za-z0-9._-]+$")) and
+            (.steps | type == "array" and length >= 1 and length <= 3) and
+            all(.steps[];
+              (.source | type == "string") and
+              (.target | type == "string") and
+              (.source != .target) and
+              (.source | test("^(develop|feature/[A-Za-z0-9][A-Za-z0-9._/-]*|subfeature/[A-Za-z0-9][A-Za-z0-9._/-]*|task/[A-Za-z0-9][A-Za-z0-9._/-]*)$")) and
+              (.target | test("^(develop|feature/[A-Za-z0-9][A-Za-z0-9._/-]*|subfeature/[A-Za-z0-9][A-Za-z0-9._/-]*)$"))
+            )
+          ' "$request_file" >/dev/null
+          echo "file=$request_file" >> "$GITHUB_OUTPUT"
+          echo "request_id=$(jq -r '.request_id' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "Validated request: $(jq -r '.request_id' "$request_file")"
+
+      - name: Check out private AI-Game repository
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: develop
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Merge requested branches without rewriting history
+        working-directory: AI-Game
+        shell: bash
+        env:
+          REQUEST_FILE: ${{ steps.request.outputs.file }}
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          summary="$GITHUB_STEP_SUMMARY"
+          {
+            echo "# Direct branch merge"
+            echo
+            echo "- Request: `$REQUEST_ID`"
+            echo "- Repository: `gancing2/AI-Game`"
+            echo
+          } >> "$summary"
+
+          mapfile -t steps < <(jq -c '.steps[]' "../$REQUEST_FILE")
+          for step in "${steps[@]}"; do
+            source="$(jq -r '.source' <<< "$step")"
+            target="$(jq -r '.target' <<< "$step")"
+            git check-ref-format --branch "$source" >/dev/null
+            git check-ref-format --branch "$target" >/dev/null
+            echo "## `$source` → `$target`" >> "$summary"
+
+            git fetch origin "refs/heads/$source:refs/remotes/origin/$source" "refs/heads/$target:refs/remotes/origin/$target"
+            git checkout --detach "refs/remotes/origin/$target"
+
+            if git merge-base --is-ancestor "refs/remotes/origin/$source" "HEAD"; then
+              echo "- Result: already up to date; no new commit needed." >> "$summary"
+              continue
+            fi
+
+            if ! git merge --no-ff --no-edit "refs/remotes/origin/$source"; then
+              git merge --abort || true
+              echo "- Result: **stopped — merge conflict**. No merge commit was pushed for this target." >> "$summary"
+              echo
+              echo "Conflict while merging $source into $target. Earlier successful steps, if any, remain pushed." >&2
+              exit 1
+            fi
+
+            merge_sha="$(git rev-parse HEAD)"
+            if ! git push origin "HEAD:refs/heads/$target"; then
+              echo "- Result: **stopped — push rejected**. The target may have advanced; no force push was attempted." >> "$summary"
+              exit 1
+            fi
+            echo "- Result: merged and pushed."
+            echo "- Merge commit: `$merge_sha`" >> "$summary"
+            echo "- Source head: `$(git rev-parse "refs/remotes/origin/$source")`" >> "$summary"
+            echo
+          done
+          echo "All requested merge steps completed."
