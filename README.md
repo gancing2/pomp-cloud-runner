@@ -13,12 +13,13 @@ This public repository hosts GitHub Actions workflows that run trusted character
 | [Step 03 — Right Arm Split](.github/workflows/pomp-female-n-step03.yml) | Run right-arm A/B ownership split only | Step 03 version, manifest, preview and Dashboard |
 | [Independent C Review](.github/workflows/pomp-female-n-c-review.yml) | Process the separate transparent C candidate | C-only, A/B-only, A/B/C previews and report |
 | [Validate 2D Game Feature Hierarchy](.github/workflows/pomp-character-validate.yml) | Check parent and child OpenSpecs, Character Python tooling, locked master, contact sheets, Dashboard and 3D-to-2D Godot Web export | Character previews and 3D-to-2D Web build artifact |
+| [Direct Branch Merge](.github/workflows/ai-game-direct-branch-merge.yml) | Merge approved source branches into target branches with real `--no-ff` merge commits; stop on conflicts or rejected pushes | Updated target branches and a run summary |
 
-The combined validation workflow also runs when its workflow file is updated in this public repository; its three jobs validate the 2D Game parent OpenSpec, the 3D-to-2D child OpenSpec/Web export, and the Character OpenSpec/Python/Dashboard independently. Each segmentation workflow is manually dispatched by the corresponding editor action. A save-only action does not start a Runner. Each workflow checks out the same Character Feature, generates its own stage outputs, refreshes the manifest-driven root README, and pushes the result back to `feature/2d-game-character`.
+The combined validation workflow validates the 2D Game parent OpenSpec, the 3D-to-2D child OpenSpec/Web export, and the Character OpenSpec/Python/Dashboard independently. Each segmentation workflow is manually dispatched by the corresponding editor action. The Direct Branch Merge workflow starts when a new JSON request is committed under `dispatch/merge-requests/`; it checks out the private repository with `AI_GAME_TOKEN` and performs real Git merges without PRs, rebases, or force pushes. A save-only action does not start a Runner. Each workflow checks out the same Character Feature, generates its own stage outputs, refreshes the manifest-driven root README, and pushes the result back to `feature/2d-game-character`.
 
 ## Security model
 
-- Workflows are started with `workflow_dispatch` (or a push to this public runner's own workflow file).
+- Segmentation and validation workflows use `workflow_dispatch`; direct branch merges are started by a narrowly scoped push to `dispatch/merge-requests/*.json`.
 - The private project is checked out using the `AI_GAME_TOKEN` Actions secret.
 - The token must be limited to `gancing2/AI-Game` with **Contents: Read and write**.
 - Never commit tokens or execute untrusted pull-request code while the secret is available.
