@@ -38,6 +38,8 @@ jobs:
         run: |
           python -m py_compile scripts/tools/split_pomp_female_n_right_arm.py
           python scripts/tools/split_pomp_female_n_right_arm.py
+          python -m py_compile scripts/tools/draw_pomp_female_n_right_arm_fill_C.py
+          python scripts/tools/draw_pomp_female_n_right_arm_fill_C.py
       - name: Publish Step 03 review outputs
         working-directory: AI-Game
         run: |
