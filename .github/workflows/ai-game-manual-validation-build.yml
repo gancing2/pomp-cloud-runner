@@ -83,7 +83,8 @@ jobs:
       - name: Validate project and import resources
         if: inputs.task == 'godot-web' || inputs.task == 'both'
         working-directory: AI-Game
-        run: "$GODOT_BIN" --headless --editor --path . --quit
+        run: |
+          "$GODOT_BIN" --headless --editor --path . --quit
 
       - name: Export Web build
         if: inputs.task == 'godot-web' || inputs.task == 'both'
