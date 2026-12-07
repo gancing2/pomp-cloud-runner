@@ -1,0 +1,79 @@
+name: POMP Character — Validate and Refresh Dashboard
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pomp-character-validate.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-character-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out Character Feature
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: feature/2d-game-character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install image processing dependencies
+        run: python -m pip install --disable-pip-version-check pillow numpy scipy
+      - name: Validate Python syntax
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          python -m py_compile \
+            scripts/tools/build_character_dashboard.py \
+            scripts/tools/crop_pomp_v1.py \
+            scripts/tools/build_pomp_contact_sheet.py \
+            scripts/tools/build_pomp_female_n_crop_review.py \
+            scripts/tools/split_pomp_female_n_head_torso.py \
+            scripts/tools/split_pomp_female_n_torso_waist.py \
+            scripts/tools/split_pomp_female_n_right_arm.py \
+            scripts/assets/process_right_arm_layers.py
+      - name: Verify locked Reference master and build contact sheet
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          python scripts/tools/crop_pomp_v1.py
+          python scripts/tools/build_pomp_contact_sheet.py
+          python scripts/tools/build_pomp_female_n_crop_review.py
+      - name: Generate manifest-driven character Dashboard
+        working-directory: AI-Game
+        run: python scripts/tools/build_character_dashboard.py
+      - name: Upload validation previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: pomp-character-reference-validation
+          path: |
+            AI-Game/artifacts/pomp-direction-contact-sheet.png
+            AI-Game/artifacts/pomp-direction-contact-sheet-manifest.txt
+            AI-Game/artifacts/pomp-human-female-n/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish generated Reference manifest and Dashboard
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add references/characters/player/pomp-v1.0/ artifacts/pomp-human-female-n/ README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(2d-game-character): validate references and refresh dashboard"
+            git push origin HEAD:feature/2d-game-character
+          else
+            echo "Validation passed; Reference assets and Dashboard are already current."
+          fi
