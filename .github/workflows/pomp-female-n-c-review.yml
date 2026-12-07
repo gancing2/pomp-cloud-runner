@@ -1,0 +1,53 @@
+name: POMP Character — Independent Right Arm C Review
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pomp-female-n-c-review.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-character-c-review
+  cancel-in-progress: false
+
+jobs:
+  build-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out Character Feature
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: feature/2d-game-character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install image processing dependencies
+        run: python -m pip install --disable-pip-version-check pillow numpy scipy
+      - name: Generate C-only, A/B-only and A/B/C review outputs
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/assets/process_right_arm_layers.py scripts/tools/build_character_dashboard.py
+          python scripts/assets/process_right_arm_layers.py
+          python scripts/tools/build_character_dashboard.py
+      - name: Publish review-only outputs
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/right_arm_C_review/ README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "assets(2d-game-character): publish independent C review"
+            git push origin HEAD:feature/2d-game-character
+          else
+            echo "No C review changes."
+          fi
