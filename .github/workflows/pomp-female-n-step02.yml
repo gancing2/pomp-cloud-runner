@@ -35,6 +35,7 @@ jobs:
           python -m py_compile scripts/tools/split_pomp_female_n_torso_waist.py scripts/tools/build_character_dashboard.py
           python scripts/tools/split_pomp_female_n_torso_waist.py
           python scripts/tools/build_character_dashboard.py
+          python scripts/tools/refresh_character_stage_readme_links.py
       - name: Publish Step 02 and dashboard
         working-directory: AI-Game
         run: |
