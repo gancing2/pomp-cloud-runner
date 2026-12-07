@@ -2,9 +2,6 @@ name: POMP Character Step 01 — Head and Torso
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/workflows/pomp-female-n-step01.yml]
 
 permissions:
   contents: read
@@ -48,6 +45,8 @@ jobs:
           git add artifacts/pomp-human-female-n/ previews/female-n-parts-v1/step-01-head-torso/ README.md
           if ! git diff --cached --quiet; then
             git commit -m "assets(2d-game-character): publish Step 01 review"
+            git fetch origin feature/2d-game-character
+            git rebase origin/feature/2d-game-character
             git push origin HEAD:feature/2d-game-character
           else
             echo "No Step 01 changes."
