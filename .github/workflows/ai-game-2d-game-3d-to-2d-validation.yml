@@ -1,0 +1,84 @@
+name: AI-Game — Validate 3D-to-2D Child Feature
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ai-game-2d-game-3d-to-2d-validation.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-2d-game-3d-to-2d-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out 3D-to-2D child Feature
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: feature/2d-game-3d-to-2d
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+
+      - name: Install pinned OpenSpec CLI
+        shell: bash
+        env:
+          OPENSPEC_VERSION: "2.2.0"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/Fission-AI/OpenSpec/main/scripts/binary/install.sh \
+            --output "$RUNNER_TEMP/install-openspec.sh"
+          OPENSPEC_VERSION="$OPENSPEC_VERSION" sh "$RUNNER_TEMP/install-openspec.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/openspec" --version | grep -Fx "$OPENSPEC_VERSION"
+
+      - name: Validate all OpenSpec artifacts
+        working-directory: AI-Game
+        run: openspec validate --all
+
+      - name: Set up Godot 4.7.2 and Web export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_VERSION="4.7.2"
+          GODOT_RELEASE="4.7.2-stable"
+          mkdir -p "$RUNNER_TEMP/godot" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+            --output "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_*_linux.x86_64' | head -n 1)"
+          test -n "$GODOT_BIN"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            --output "$RUNNER_TEMP/godot/templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot/templates"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" -d "$RUNNER_TEMP/godot/templates"
+          cp -a "$RUNNER_TEMP/godot/templates/templates/." \
+            "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+      - name: Validate project and import resources
+        working-directory: AI-Game
+        run: "$GODOT_BIN" --headless --editor --path . --quit
+
+      - name: Export Web build
+        working-directory: AI-Game
+        run: |
+          mkdir -p build/web
+          "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+
+      - name: Upload Web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-game-web-feature-2d-game-3d-to-2d
+          path: AI-Game/build/web/
+          if-no-files-found: error
+          retention-days: 7
