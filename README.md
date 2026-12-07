@@ -12,10 +12,9 @@ This public repository hosts GitHub Actions workflows that run trusted character
 | [Step 02 — Upper and Lower Body](.github/workflows/pomp-female-n-step02.yml) | Run the waist split only | Step 02 version, manifest, preview and Dashboard |
 | [Step 03 — Right Arm Split](.github/workflows/pomp-female-n-step03.yml) | Run right-arm A/B ownership split only | Step 03 version, manifest, preview and Dashboard |
 | [Independent C Review](.github/workflows/pomp-female-n-c-review.yml) | Process the separate transparent C candidate | C-only, A/B-only, A/B/C previews and report |
-| [Validate and Refresh Dashboard](.github/workflows/pomp-character-validate.yml) | Check Character Feature OpenSpec/Python syntax, verify locked master, build contact sheets and refresh Dashboard | Validation artifacts and manifest-driven Dashboard |
-| [Validate 3D-to-2D Child Feature](.github/workflows/ai-game-2d-game-3d-to-2d-validation.yml) | Validate child OpenSpec and build its Godot Web export | Web build artifact for `feature/2d-game-3d-to-2d` |
+| [Validate Character + 3D-to-2D Features](.github/workflows/pomp-character-validate.yml) | Check both OpenSpecs, Python syntax, locked master, contact sheets, Dashboard and Godot Web export | Character previews and 3D-to-2D Web build artifact |
 
-The validation workflow also runs when its workflow file is updated in this public repository. Each segmentation workflow is manually dispatched by the corresponding editor action. A save-only action does not start a Runner. Each workflow checks out the same Character Feature, generates its own stage outputs, refreshes the manifest-driven root README, and pushes the result back to `feature/2d-game-character`.
+The combined validation workflow also runs when its workflow file is updated in this public repository; its two jobs validate the Character and 3D-to-2D child Features independently. Each segmentation workflow is manually dispatched by the corresponding editor action. A save-only action does not start a Runner. Each workflow checks out the same Character Feature, generates its own stage outputs, refreshes the manifest-driven root README, and pushes the result back to `feature/2d-game-character`.
 
 ## Security model
 
