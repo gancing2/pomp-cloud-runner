@@ -75,8 +75,8 @@ jobs:
           {
             echo "# Direct branch merge"
             echo
-            echo "- Request: `$REQUEST_ID`"
-            echo "- Repository: `gancing2/AI-Game`"
+            printf -- '- Request: `%s`\n' "$REQUEST_ID"
+            printf -- '- Repository: `gancing2/AI-Game`\n'
             echo
           } >> "$summary"
 
@@ -98,15 +98,33 @@ jobs:
 
             if ! git -c merge.directoryRenames=false merge --no-ff --no-edit "refs/remotes/origin/$source"; then
               conflicts="$(git diff --name-only --diff-filter=U || true)"
-              git merge --abort || true
-              printf -- '- Result: **stopped — merge conflict**. No merge commit was pushed for this target.\n' >> "$summary"
-              printf -- '- Conflicting paths:\n' >> "$summary"
-              while IFS= read -r path; do
-                [[ -z "$path" ]] || printf -- '  - `%s`\n' "$path" >> "$summary"
+              unresolved=""
+              while IFS= read -r conflict_path; do
+                [[ -z "$conflict_path" ]] && continue
+                case "$conflict_path" in
+                  openspec/changes/2d-game/tasks.md|openspec/changes/2d-game/source-notes/legacy-code-inventory.md|openspec/changes/2d-game/source-notes/scope-allocation.md)
+                    git checkout --theirs -- "$conflict_path"
+                    git add -- "$conflict_path"
+                    printf -- '- Resolved parent-owned file using source branch version: `%s`\n' "$conflict_path" >> "$summary"
+                    ;;
+                  *)
+                    unresolved+="$conflict_path"$'\n'
+                    ;;
+                esac
               done <<< "$conflicts"
-              echo
-              echo "Conflict while merging $source into $target. Earlier successful steps, if any, remain pushed." >&2
-              exit 1
+
+              if [[ -n "$unresolved" ]]; then
+                git merge --abort || true
+                printf -- '- Result: **stopped — unresolved merge conflict**. No merge commit was pushed for this target.\n' >> "$summary"
+                printf -- '- Unresolved paths:\n' >> "$summary"
+                while IFS= read -r conflict_path; do
+                  [[ -z "$conflict_path" ]] || printf -- '  - `%s`\n' "$conflict_path" >> "$summary"
+                done <<< "$unresolved"
+                echo "Unresolved conflicts while merging $source into $target." >&2
+                exit 1
+              fi
+
+              git commit --no-edit
             fi
 
             merge_sha="$(git rev-parse HEAD)"
