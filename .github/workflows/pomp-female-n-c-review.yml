@@ -44,6 +44,7 @@ jobs:
           git add previews/right_arm_C_review/ README.md
           if ! git diff --cached --quiet; then
             git commit -m "assets(2d-game-character): publish independent C review"
+            find . -type d -name __pycache__ -prune -exec rm -rf {} +
             git fetch origin feature/2d-game-character
             git rebase origin/feature/2d-game-character
             git push origin HEAD:feature/2d-game-character
