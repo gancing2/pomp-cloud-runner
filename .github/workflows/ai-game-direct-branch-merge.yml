@@ -86,7 +86,7 @@ jobs:
             target="$(jq -r '.target' <<< "$step")"
             git check-ref-format --branch "$source" >/dev/null
             git check-ref-format --branch "$target" >/dev/null
-            echo "## `$source` → `$target`" >> "$summary"
+            printf '## `%s` → `%s`\n' "$source" "$target" >> "$summary"
 
             git fetch origin "refs/heads/$source:refs/remotes/origin/$source" "refs/heads/$target:refs/remotes/origin/$target"
             git checkout --detach "refs/remotes/origin/$target"
@@ -96,9 +96,14 @@ jobs:
               continue
             fi
 
-            if ! git merge --no-ff --no-edit "refs/remotes/origin/$source"; then
+            if ! git -c merge.directoryRenames=false merge --no-ff --no-edit "refs/remotes/origin/$source"; then
+              conflicts="$(git diff --name-only --diff-filter=U || true)"
               git merge --abort || true
-              echo "- Result: **stopped — merge conflict**. No merge commit was pushed for this target." >> "$summary"
+              printf -- '- Result: **stopped — merge conflict**. No merge commit was pushed for this target.\n' >> "$summary"
+              printf -- '- Conflicting paths:\n' >> "$summary"
+              while IFS= read -r path; do
+                [[ -z "$path" ]] || printf -- '  - `%s`\n' "$path" >> "$summary"
+              done <<< "$conflicts"
               echo
               echo "Conflict while merging $source into $target. Earlier successful steps, if any, remain pushed." >&2
               exit 1
