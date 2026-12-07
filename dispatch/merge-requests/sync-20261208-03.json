@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "request_id": "sync-20261208-03",
+  "steps": [
+    {
+      "source": "develop",
+      "target": "feature/2d-game"
+    },
+    {
+      "source": "feature/2d-game",
+      "target": "subfeature/2d-game/3d-to-2d"
+    },
+    {
+      "source": "feature/2d-game",
+      "target": "subfeature/2d-game/character"
+    }
+  ]
+}
