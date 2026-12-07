@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "request_id": "validate-character-subfeature-retry-20261208",
+  "repository": "gancing2/AI-Game",
+  "ref": "subfeature/2d-game/character",
+  "checks": [
+    "openspec-validate",
+    "python-syntax",
+    "reference-integrity",
+    "dashboard-regeneration"
+  ]
+}
