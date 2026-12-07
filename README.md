@@ -1,39 +1,34 @@
 # POMP Cloud Runner
 
-This public repository hosts GitHub Actions workflows that run trusted build tasks for the private `gancing2/AI-Game` repository.
+This public repository hosts GitHub Actions workflows that run trusted character-production tasks for `gancing2/AI-Game`.
 
-**No game source, artwork, or generated assets belong in this repository.** The private project is checked out only during a manually started workflow run.
+**All current POMP production work is checked out from `feature/2d-game-character`.** The editor saves its coordinates and ownership masks to that branch; the runner reads and writes the same branch. No POMP workflow should write to `test/neck-boundary-color-map` or a review branch.
+
+## Workflows
+
+| Workflow | Purpose | Output |
+|---|---|---|
+| [Step 01 — Head and Torso](.github/workflows/pomp-female-n-step01.yml) | Rebuild the crop and split head/torso only | Step 01 version, manifest, preview and Dashboard |
+| [Step 02 — Upper and Lower Body](.github/workflows/pomp-female-n-step02.yml) | Run the waist split only | Step 02 version, manifest, preview and Dashboard |
+| [Step 03 — Right Arm Split](.github/workflows/pomp-female-n-step03.yml) | Run right-arm A/B ownership split only | Step 03 version, manifest, preview and Dashboard |
+| [Independent C Review](.github/workflows/pomp-female-n-c-review.yml) | Process the separate transparent C candidate | C-only, A/B-only, A/B/C previews and report |
+
+Each segmentation workflow is manually dispatched by the corresponding editor action. A save-only action does not start a Runner. Each workflow checks out the same Character Feature, generates its own stage outputs, refreshes the manifest-driven root README, and pushes the result back to `feature/2d-game-character`.
 
 ## Security model
 
-- Workflows run only through `workflow_dispatch`; there are no `pull_request`, `pull_request_target`, or public push-triggered jobs.
-- The workflow checks out one fixed, trusted branch in the private repository.
-- A fine-grained token is stored as an Actions secret and is never committed here.
-- The token should be limited to the single private repository and **Contents: Read and write**.
-- Do not add workflows that execute code supplied by untrusted pull requests while the secret is available.
+- Workflows are started with `workflow_dispatch` (or a push to this public runner's own workflow file).
+- The private project is checked out using the `AI_GAME_TOKEN` Actions secret.
+- The token must be limited to `gancing2/AI-Game` with **Contents: Read and write**.
+- Never commit tokens or execute untrusted pull-request code while the secret is available.
 
-## One-time setup
+## Setup
 
-1. In GitHub, create a fine-grained personal access token.
-2. Set **Resource owner** to `gancing2`.
-3. Under **Repository access**, select **Only select repositories** and choose `AI-Game`.
-4. Grant **Contents: Read and write**. Leave other permissions at their minimum/default.
-5. In this repository, open **Settings → Secrets and variables → Actions → New repository secret**.
-6. Name the secret `AI_GAME_TOKEN` and paste the token value.
-7. Keep the token private. Never paste it into chat, an issue, a workflow file, or a commit.
+1. Create a fine-grained token owned by `gancing2`.
+2. Grant access only to `AI-Game` and **Contents: Read and write**.
+3. Store it in this repository as `AI_GAME_TOKEN`.
+4. The Vercel editor requires a `GITHUB_TOKEN` with permission to update `AI-Game` contents and dispatch these runner workflows.
 
-## Run the first migrated task
+## Generated documentation
 
-Open **Actions → POMP Female N Step 01 — Head and Torso Preview → Run workflow**.
-
-The workflow checks out `review/pomp-female-n-cut-preview` from the private repository, runs the existing crop/split scripts, and commits the preview output back to that same private branch.
-
-## Cost
-
-Standard GitHub-hosted runners used by public repositories are currently free and unlimited. This does not make private-repository Actions free; private workflows must be migrated to run on this public runner before they stop consuming the private allowance.
-
-See [GitHub's runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and [billing documentation](https://docs.github.com/en/actions/concepts/billing-and-usage).
-
-## Generated README maintenance rule
-
-The Female N Step 02 workflow runs `scripts/tools/split_pomp_female_n_torso_waist.py`. That script **regenerates and overwrites** `previews/female-n-parts-v1/step-02-upper-lower/README.md` on every successful run, and the workflow commits the Step 02 output directory. Therefore, do not make durable documentation changes only in the generated README. Update the README template inside the Python script, then run the workflow and verify the generated README. The script preserves version snapshots, but the current README is regenerated from its template.
+The Character Feature root `README.md` is generated by `scripts/tools/build_character_dashboard.py` from Step 01/02/03 manifests and the C review report. Stage-specific README files are generated by their respective processing scripts. Durable documentation changes must update the generator/template and then run the corresponding workflow; do not rely on manual edits to generated output.
