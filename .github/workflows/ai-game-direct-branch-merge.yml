@@ -133,8 +133,8 @@ jobs:
               exit 1
             fi
             echo "- Result: merged and pushed."
-            echo "- Merge commit: `$merge_sha`" >> "$summary"
-            echo "- Source head: `$(git rev-parse "refs/remotes/origin/$source")`" >> "$summary"
+            printf -- '- Merge commit: `%s`\n' "$merge_sha" >> "$summary"
+            printf -- '- Source head: `%s`\n' "$(git rev-parse "refs/remotes/origin/$source")" >> "$summary"
             echo
           done
           echo "All requested merge steps completed."
