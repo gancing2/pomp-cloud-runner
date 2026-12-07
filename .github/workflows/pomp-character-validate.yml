@@ -2,6 +2,9 @@ name: POMP Character — Validate and Refresh Dashboard
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pomp-character-validate.yml]
 
 permissions:
   contents: read
