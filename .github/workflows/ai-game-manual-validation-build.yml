@@ -141,6 +141,11 @@ jobs:
         working-directory: AI-Game/tools/pomp/cloud-editor
         run: npm install --no-package-lock
 
+      - name: Prepare lockfile for dependency audit
+        if: steps.request.outputs.task == 'character-editor'
+        working-directory: AI-Game/tools/pomp/cloud-editor
+        run: npm install --package-lock-only --ignore-scripts
+
       - name: Report Character Editor dependency audit
         if: steps.request.outputs.task == 'character-editor'
         working-directory: AI-Game/tools/pomp/cloud-editor
