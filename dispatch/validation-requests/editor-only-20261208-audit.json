@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "request_id": "character-editor-dependency-audit-20261208",
+  "repository": "gancing2/AI-Game",
+  "ref": "tooling/character-editor",
+  "task": "character-editor"
+}
