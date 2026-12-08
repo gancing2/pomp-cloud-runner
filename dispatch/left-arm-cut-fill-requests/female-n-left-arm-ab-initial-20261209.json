@@ -1,0 +1,7 @@
+{
+  "task": "left-arm-ab-initial",
+  "source_step02": "v008",
+  "source_right_arm_mask": "v013",
+  "output": "manual-brush-001",
+  "created_at": "2026-12-09"
+}
