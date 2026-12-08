@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "request_id": "validate-character-editor-tooling-20261208",
+  "repository": "gancing2/AI-Game",
+  "ref": "tooling/character-editor",
+  "task": "character-editor"
+}
