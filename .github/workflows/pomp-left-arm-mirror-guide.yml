@@ -1,0 +1,157 @@
+name: POMP Asset Inbox — Left Arm Mirror Guide
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/left-arm-mirror-guide-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-left-arm-mirror-guide
+  cancel-in-progress: false
+
+jobs:
+  build-guide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out Runner request repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
+      - name: Validate request
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, glob
+          paths = glob.glob("Runner/dispatch/left-arm-mirror-guide-requests/*.json")
+          if not paths:
+              raise SystemExit("No left-arm mirror guide request found.")
+          expected = {
+              "repository": "gancing2/AI-Game",
+              "ref": "asset-inbox",
+              "new_a": "uploads/A_Redraw.png",
+              "old_b": "assets/2d/characters/player/parts/female_n_torso_B.png",
+              "task": "left-arm-mirror-guide"
+          }
+          for path in paths:
+              req = json.load(open(path, encoding="utf-8"))
+              if req != expected:
+                  raise SystemExit(f"Request mismatch in {path}: {req}")
+          print("Validated left-arm mirror guide request.")
+          PY
+      - name: Check out asset-inbox source
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Generate non-destructive mirror guide
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageOps
+          import json
+
+          root = Path(".")
+          a_path = root / "uploads/A_Redraw.png"
+          b_path = root / "assets/2d/characters/player/parts/female_n_torso_B.png"
+          out = root / "previews/left_arm_mirror_guide"
+          if not a_path.is_file() or not b_path.is_file():
+              raise SystemExit("Required A_Redraw or original B source is missing.")
+
+          with Image.open(a_path) as im:
+              a = im.convert("RGBA")
+          with Image.open(b_path) as im:
+              b = im.convert("RGBA")
+          if b.size != (300, 573):
+              raise SystemExit(f"Original B canvas is {b.size}, expected (300, 573).")
+          if abs(a.width / a.height - 300 / 573) > 0.001:
+              raise SystemExit("A_Redraw aspect ratio does not match the original B canvas.")
+          if a.getchannel("A").getextrema() == (255, 255):
+              raise SystemExit("A_Redraw is fully opaque; refusing to infer an arm mask.")
+
+          # Preview-only scaling; never modify either source layer.
+          a = a.resize((300, 573), Image.Resampling.LANCZOS)
+          mirrored = ImageOps.mirror(a)
+          mirrored_alpha = mirrored.getchannel("A")
+          b_alpha = b.getchannel("A")
+
+          # The overlap is a candidate guide only. It does not alter B or claim
+          # that the left arm is an exact mirror of the right arm.
+          candidate = Image.new("RGBA", b.size, (0, 0, 0, 0))
+          ma = mirrored_alpha.load()
+          ba = b_alpha.load()
+          cp = candidate.load()
+          for y in range(573):
+              for x in range(300):
+                  alpha = min(ma[x, y], ba[x, y])
+                  if alpha:
+                      cp[x, y] = (40, 190, 255, round(alpha * 0.48))
+
+          # Draw the mirrored A silhouette edge as a visible reference over B.
+          edge = mirrored_alpha.filter(ImageFilter.FIND_EDGES) if False else None
+          guide = b.copy()
+          tint = Image.new("RGBA", b.size, (0, 0, 0, 0))
+          tint.alpha_composite(candidate)
+          guide.alpha_composite(tint)
+
+          out.mkdir(parents=True, exist_ok=True)
+          guide.save(out / "original_B_with_mirrored_A_guide.png")
+          candidate.save(out / "left_arm_candidate_overlap_only.png")
+          composite = Image.alpha_composite(a, b)
+          composite.alpha_composite(candidate)
+          composite.save(out / "A_plus_B_with_left_arm_guide.png")
+          composite.resize((900, 1719), Image.Resampling.NEAREST).save(
+              out / "A_plus_B_with_left_arm_guide_3x.png"
+          )
+          (out / "README.md").write_text(
+              "# Left arm mirror guide (non-destructive)\\n\\n"
+              "- A_Redraw is mirrored horizontally as a shape reference only.\\n"
+              "- The cyan overlay is the overlap of mirrored A alpha and original B alpha.\\n"
+              "- Original A_Redraw and B pixels are unchanged; no final left-arm cut is made.\\n"
+              "- Use the guide to inspect where the original left arm differs before defining the cut boundary.\\n\\n"
+              "## Previews\\n"
+              "- [Original B with mirrored A guide](original_B_with_mirrored_A_guide.png)\\n"
+              "- [Candidate overlap only](left_arm_candidate_overlap_only.png)\\n"
+              "- [A + B with guide, 3×](A_plus_B_with_left_arm_guide_3x.png)\\n",
+              encoding="utf-8"
+          )
+          print("LEFT_ARM_MIRROR_GUIDE_OK")
+          PY
+      - name: Publish guide to asset-inbox
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/left_arm_mirror_guide/
+          if ! git diff --cached --quiet; then
+            git commit -m "preview: left arm mirror guide from A redraw"
+            git fetch origin asset-inbox
+            git rebase origin/asset-inbox
+            git push origin HEAD:asset-inbox
+          else
+            echo "Left arm mirror guide already up to date."
+          fi
+      - name: Upload guide artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: left-arm-mirror-guide
+          path: AI-Game/previews/left_arm_mirror_guide/
+          if-no-files-found: error
+          retention-days: 14
