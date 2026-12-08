@@ -1,0 +1,51 @@
+name: POMP Character — Build C Selection Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-character-c-selection-preview
+  cancel-in-progress: false
+
+jobs:
+  build-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out Character Feature
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Build preview from the saved C selection
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/tools/build_c_selection_preview.py
+          python scripts/tools/build_c_selection_preview.py
+      - name: Publish preview and README
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-04-axilla-C-drafts/
+          if ! git diff --cached --quiet; then
+            git commit -m "assets(2d-game-character): publish C selection preview"
+            git fetch origin subfeature/2d-game/character
+            git rebase origin/subfeature/2d-game/character
+            git push origin HEAD:subfeature/2d-game/character
+          else
+            echo "No C selection preview changes."
+          fi
