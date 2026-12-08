@@ -68,9 +68,10 @@ jobs:
         working-directory: AI-Game
         run: |
           set -euo pipefail
-          python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_gemini_c_placement_diagnostic.py
+          python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_gemini_c_placement_diagnostic.py scripts/tools/build_c_alignment_preview.py
           python scripts/tools/build_c_selection_preview.py
           python scripts/tools/build_gemini_c_placement_diagnostic.py --source ../AI-Game-assets/uploads/Gemini_Generated_Image_body.png
+          python scripts/tools/build_c_alignment_preview.py
       - name: Publish preview and README
         working-directory: AI-Game
         run: |
