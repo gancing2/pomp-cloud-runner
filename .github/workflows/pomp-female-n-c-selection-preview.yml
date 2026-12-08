@@ -2,6 +2,10 @@ name: POMP Character — Build C Selection Preview
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/c-selection-preview-requests/*.json"
 
 permissions:
   contents: read
@@ -15,6 +19,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Validate request-file trigger
+        if: github.event_name == 'push'
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          event = json.load(open(os.environ["EVENT_PATH"], encoding="utf-8"))
+          changed = [x["filename"] for x in event.get("commits", []) for x in x.get("added", []) + x.get("modified", [])]
+          requests = [p for p in changed if p.startswith("dispatch/c-selection-preview-requests/") and p.endswith(".json")]
+          if len(requests) != 1:
+              raise SystemExit(f"Expected exactly one request JSON, got: {requests}")
+          import subprocess
+          path = requests[0]
+          raw = subprocess.check_output(["git", "show", f"{event['head_commit']['id']}:{path}"], text=True)
+          req = json.loads(raw)
+          expected = {"repository": "gancing2/AI-Game", "ref": "subfeature/2d-game/character", "asset_repository": "gancing2/AI-Game", "asset_ref": "asset-inbox", "asset_path": "uploads/Gemini_Generated_Image_body.png", "task": "c-selection-placement-diagnostic"}
+          if req != expected:
+              raise SystemExit(f"Request schema/value mismatch: {req}")
+          print("Validated C placement diagnostic request.")
+          PY
       - name: Check out Character Feature
         uses: actions/checkout@v4
         with:
@@ -23,17 +49,26 @@ jobs:
           token: ${{ secrets.AI_GAME_TOKEN }}
           path: AI-Game
           persist-credentials: true
+      - name: Check out Gemini asset source
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game-assets
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check pillow
-      - name: Build preview from the saved C selection
+      - name: Build selection and placement diagnostic previews
         working-directory: AI-Game
         run: |
           set -euo pipefail
-          python -m py_compile scripts/tools/build_c_selection_preview.py
+          python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_gemini_c_placement_diagnostic.py
           python scripts/tools/build_c_selection_preview.py
+          python scripts/tools/build_gemini_c_placement_diagnostic.py --source ../AI-Game-assets/uploads/Gemini_Generated_Image_body.png
       - name: Publish preview and README
         working-directory: AI-Game
         run: |
@@ -42,10 +77,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add previews/female-n-parts-v1/step-04-axilla-C-drafts/
           if ! git diff --cached --quiet; then
-            git commit -m "assets(2d-game-character): publish C selection preview"
+            git commit -m "assets(2d-game-character): publish Gemini C placement diagnostic"
             git fetch origin subfeature/2d-game/character
             git rebase origin/subfeature/2d-game/character
             git push origin HEAD:subfeature/2d-game/character
           else
-            echo "No C selection preview changes."
+            echo "No C preview changes."
           fi
