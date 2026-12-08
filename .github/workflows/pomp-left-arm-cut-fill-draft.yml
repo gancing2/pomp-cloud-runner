@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Pillow
-        run: python -m pip install --disable-pip-version-check pillow
+        run: python -m pip install --disable-pip-version-check pillow numpy scipy
       - name: Cut left arm and create conservative fill study
         working-directory: AI-Game
         shell: bash
@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
-          from PIL import Image, ImageDraw, ImageOps, ImageFilter
+          from PIL import Image, ImageDraw, ImageOps, ImageFilter, ImageChops
           import json, hashlib
           root=Path(".")
           base=Path("previews/female-n-parts-v1")
