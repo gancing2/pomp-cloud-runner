@@ -1,0 +1,9 @@
+{
+  "task": "female-n-left-arm-cut-fill-draft",
+  "source_branch": "subfeature/2d-game/character",
+  "source_step02": "previews/female-n-parts-v1/step-02-upper-lower/versions/v008/female_n_upper_body.png",
+  "source_step03_torso": "previews/female-n-parts-v1/step-03-right-arm/versions/v013/female_n_torso_after_right_arm.png",
+  "source_right_mask": "previews/female-n-parts-v1/step-03-right-arm/versions/v013/right_arm_mask.png",
+  "output": "previews/female-n-parts-v1/step-04-left-arm-drafts/mirror-mask-test-001",
+  "retry_of": 48187247590
+}
