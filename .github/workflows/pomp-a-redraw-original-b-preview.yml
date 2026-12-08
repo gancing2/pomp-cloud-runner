@@ -1,0 +1,87 @@
+name: POMP Asset Inbox — A Redraw + Original B Preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/a-redraw-preview-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-a-redraw-original-b-preview
+  cancel-in-progress: false
+
+jobs:
+  build-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out Runner request repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
+      - name: Validate request
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, glob
+          paths = glob.glob("Runner/dispatch/a-redraw-preview-requests/*.json")
+          if not paths:
+              raise SystemExit("No A redraw preview request found.")
+          for path in paths:
+              req = json.load(open(path, encoding="utf-8"))
+              expected = {
+                  "repository": "gancing2/AI-Game",
+                  "ref": "asset-inbox",
+                  "new_a": "uploads/A_Redraw.png",
+                  "old_b": "assets/2d/characters/player/parts/female_n_torso_B.png",
+                  "task": "composite-a-redraw-with-original-b"
+              }
+              if req != expected:
+                  raise SystemExit(f"Request mismatch in {path}: {req}")
+          print("Validated A_Redraw + original B preview request.")
+          PY
+      - name: Check out asset-inbox source
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Composite A_Redraw over original B
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/assets/preview_a_redraw_with_old_b.py
+          python scripts/assets/preview_a_redraw_with_old_b.py
+      - name: Publish preview to asset-inbox
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/a_redraw_with_old_B/
+          if ! git diff --cached --quiet; then
+            git commit -m "preview: composite A redraw with original B"
+            git fetch origin asset-inbox
+            git rebase origin/asset-inbox
+            git push origin HEAD:asset-inbox
+          else
+            echo "Preview outputs already up to date."
+          fi
+      - name: Upload preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: A-redraw-plus-original-B-preview
+          path: AI-Game/previews/a_redraw_with_old_B/
+          if-no-files-found: error
+          retention-days: 14
