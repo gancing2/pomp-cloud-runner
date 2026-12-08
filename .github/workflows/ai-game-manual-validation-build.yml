@@ -17,29 +17,44 @@ on:
           - openspec
           - godot-web
           - both
+          - character-editor
+  push:
+    branches:
+      - main
+    paths:
+      - "dispatch/validation-requests/editor-only-*.json"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ai-game-${{ inputs.target_branch }}-${{ inputs.task }}
-  cancel-in-progress: true
+  group: ai-game-validation-${{ github.event_name }}-${{ inputs.target_branch || github.sha }}-${{ inputs.task || 'character-editor' }}
+  cancel-in-progress: false
 
 jobs:
   validate-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - name: Check out private AI-Game branch
+      - name: Check out runner request repository
         uses: actions/checkout@v4
         with:
-          repository: gancing2/AI-Game
-          ref: ${{ inputs.target_branch }}
-          token: ${{ secrets.AI_GAME_TOKEN }}
-          path: AI-Game
+          path: pomp-cloud-runner
 
-      - name: Install pinned OpenSpec CLI
-        if: inputs.task == 'openspec' || inputs.task == 'both'
+      - name: Resolve validation request
+        id: request
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+          INPUT_TASK: ${{ inputs.task }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            target_branch="$INPUT_TARGET_BRANCH"
+            task="$INPUT_TASK"
+          else
+            request_file="$(git -C pomp-cloud-runner diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/validation-requests/editor-only-[^/]+\\.json
         shell: bash
         env:
           OPENSPEC_VERSION: "2.2.0"
@@ -52,12 +67,12 @@ jobs:
           "$HOME/.local/bin/openspec" --version | grep -Fx "$OPENSPEC_VERSION"
 
       - name: Validate all OpenSpec artifacts
-        if: inputs.task == 'openspec' || inputs.task == 'both'
+        if: steps.request.outputs.task == 'openspec' || steps.request.outputs.task == 'both'
         working-directory: AI-Game
         run: openspec validate --all
 
       - name: Set up Godot 4.7.2 and Web export templates
-        if: inputs.task == 'godot-web' || inputs.task == 'both'
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
         shell: bash
         run: |
           set -euo pipefail
@@ -81,23 +96,122 @@ jobs:
             "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
 
       - name: Validate project and import resources
-        if: inputs.task == 'godot-web' || inputs.task == 'both'
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
         working-directory: AI-Game
         run: |
           "$GODOT_BIN" --headless --editor --path . --quit
 
       - name: Export Web build
-        if: inputs.task == 'godot-web' || inputs.task == 'both'
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
+        working-directory: AI-Game
+        run: |
+          mkdir -p build/web
+          "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+
+      - name: Set up Node.js for Character Editor
+        if: steps.request.outputs.task == 'character-editor'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Character Editor dependencies
+        if: steps.request.outputs.task == 'character-editor'
+        working-directory: AI-Game/tools/pomp/cloud-editor
+        run: npm install --no-package-lock
+
+      - name: Typecheck and build Character Editor
+        if: steps.request.outputs.task == 'character-editor'
+        working-directory: AI-Game/tools/pomp/cloud-editor
+        run: npm run build
+
+      - name: Upload Web build
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-game-web-${{ steps.request.outputs.target_branch }}
+          path: AI-Game/build/web/
+          if-no-files-found: error
+          retention-days: 7
+ | tail -n 1 || true)"
+            test -n "$request_file"
+            jq -e '.schema_version == 1 and .repository == "gancing2/AI-Game" and .ref == "tooling/character-editor" and .task == "character-editor"' "pomp-cloud-runner/$request_file" >/dev/null
+            target_branch="$(jq -r '.ref' "pomp-cloud-runner/$request_file")"
+            task="$(jq -r '.task' "pomp-cloud-runner/$request_file")"
+          fi
+          test -n "$target_branch"
+          test -n "$task"
+          echo "target_branch=$target_branch" >> "$GITHUB_OUTPUT"
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+          echo "Validating $target_branch with task $task"
+
+      - name: Check out private AI-Game branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.target_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+
+      - name: Install pinned OpenSpec CLI
+        if: steps.request.outputs.task == 'openspec' || steps.request.outputs.task == 'both'
+        shell: bash
+        env:
+          OPENSPEC_VERSION: "2.2.0"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/Fission-AI/OpenSpec/main/scripts/binary/install.sh \
+            --output "$RUNNER_TEMP/install-openspec.sh"
+          OPENSPEC_VERSION="$OPENSPEC_VERSION" sh "$RUNNER_TEMP/install-openspec.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/openspec" --version | grep -Fx "$OPENSPEC_VERSION"
+
+      - name: Validate all OpenSpec artifacts
+        if: steps.request.outputs.task == 'openspec' || steps.request.outputs.task == 'both'
+        working-directory: AI-Game
+        run: openspec validate --all
+
+      - name: Set up Godot 4.7.2 and Web export templates
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_VERSION="4.7.2"
+          GODOT_RELEASE="4.7.2-stable"
+          mkdir -p "$RUNNER_TEMP/godot" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+            --output "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_*_linux.x86_64' | head -n 1)"
+          test -n "$GODOT_BIN"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            --output "$RUNNER_TEMP/godot/templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot/templates"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" -d "$RUNNER_TEMP/godot/templates"
+          cp -a "$RUNNER_TEMP/godot/templates/templates/." \
+            "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+      - name: Validate project and import resources
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
+        working-directory: AI-Game
+        run: |
+          "$GODOT_BIN" --headless --editor --path . --quit
+
+      - name: Export Web build
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
         working-directory: AI-Game
         run: |
           mkdir -p build/web
           "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
 
       - name: Upload Web build
-        if: inputs.task == 'godot-web' || inputs.task == 'both'
+        if: steps.request.outputs.task == 'godot-web' || steps.request.outputs.task == 'both'
         uses: actions/upload-artifact@v4
         with:
-          name: ai-game-web-${{ inputs.target_branch }}
+          name: ai-game-web-${{ steps.request.outputs.target_branch }}
           path: AI-Game/build/web/
           if-no-files-found: error
           retention-days: 7
