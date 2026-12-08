@@ -64,11 +64,11 @@ jobs:
           python-version: "3.12"
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check pillow
-      - name: Build selection and placement diagnostic previews
+      - name: Build selection and alignment previews
         working-directory: AI-Game
         run: |
           set -euo pipefail
-          python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_gemini_c_placement_diagnostic.py scripts/tools/build_c_alignment_preview.py
+          python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_c_alignment_preview.py
           python scripts/tools/build_c_selection_preview.py
           python scripts/tools/build_gemini_c_placement_diagnostic.py --source ../AI-Game-assets/uploads/Gemini_Generated_Image_body.png
           python scripts/tools/build_c_alignment_preview.py
@@ -80,7 +80,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add previews/female-n-parts-v1/step-04-axilla-C-drafts/
           if ! git diff --cached --quiet; then
-            git commit -m "assets(2d-game-character): publish Gemini C placement diagnostic"
+            git commit -m "assets(2d-game-character): publish C alignment previews"
             git fetch origin subfeature/2d-game/character
             git rebase origin/subfeature/2d-game/character
             git push origin HEAD:subfeature/2d-game/character
