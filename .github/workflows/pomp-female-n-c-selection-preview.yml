@@ -35,13 +35,13 @@ jobs:
           import json, glob
           paths = glob.glob("Runner/dispatch/c-selection-preview-requests/*.json")
           if not paths:
-              raise SystemExit("No C placement request JSON found.")
-          expected = {"repository": "gancing2/AI-Game", "ref": "subfeature/2d-game/character", "asset_repository": "gancing2/AI-Game", "asset_ref": "asset-inbox", "asset_path": "uploads/Gemini_Generated_Image_body.png", "task": "c-selection-placement-diagnostic"}
+              raise SystemExit("No C preview request JSON found.")
+          expected = {"repository": "gancing2/AI-Game", "ref": "subfeature/2d-game/character", "task": "c-selection-placement-diagnostic"}
           for path in paths:
               req = json.load(open(path, encoding="utf-8"))
-              if req != expected:
+              if any(req.get(key) != value for key, value in expected.items()):
                   raise SystemExit(f"Request schema/value mismatch in {path}: {req}")
-          print("Validated C placement diagnostic request.")
+          print("Validated C preview request.")
           PY
       - name: Check out Character Feature
         uses: actions/checkout@v4
@@ -51,14 +51,6 @@ jobs:
           token: ${{ secrets.AI_GAME_TOKEN }}
           path: AI-Game
           persist-credentials: true
-      - name: Check out Gemini asset source
-        uses: actions/checkout@v4
-        with:
-          repository: gancing2/AI-Game
-          ref: asset-inbox
-          token: ${{ secrets.AI_GAME_TOKEN }}
-          path: AI-Game-assets
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -70,7 +62,6 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/tools/build_c_selection_preview.py scripts/tools/build_c_alignment_preview.py
           python scripts/tools/build_c_selection_preview.py
-          python scripts/tools/build_gemini_c_placement_diagnostic.py --source ../AI-Game-assets/uploads/Gemini_Generated_Image_body.png
           python scripts/tools/build_c_alignment_preview.py
       - name: Publish preview and README
         working-directory: AI-Game
