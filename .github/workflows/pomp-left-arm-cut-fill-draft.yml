@@ -74,7 +74,6 @@ jobs:
               for x in range(src.width):
                   if x>=src.width//2 and mm[x,y]>0 and sap[x,y]>0: lp[x,y]=255
           # Union of existing right-arm ownership mask and mirrored left mask.
-          cutmask=ImageChops=None
           right=missing
           both=Image.new("L",src.size,0); bp=both.load(); rp=right.load()
           for y in range(src.height):
