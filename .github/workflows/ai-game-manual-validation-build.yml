@@ -141,6 +141,42 @@ jobs:
         working-directory: AI-Game/tools/pomp/cloud-editor
         run: npm install --no-package-lock
 
+      - name: Report Character Editor dependency audit
+        if: steps.request.outputs.task == 'character-editor'
+        working-directory: AI-Game/tools/pomp/cloud-editor
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/character-editor-audit.json"
+          audit_exit=$?
+          set -e
+          node - "$RUNNER_TEMP/character-editor-audit.json" "$audit_exit" <<'NODE'
+          const fs = require('node:fs');
+          const [file, exitCode] = process.argv.slice(2);
+          try {
+            const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const meta = report.metadata?.vulnerabilities || {};
+            console.log('Dependency audit summary:', JSON.stringify(meta));
+            const entries = Object.values(report.vulnerabilities || {});
+            if (!entries.length) console.log('No vulnerable packages reported.');
+            for (const item of entries) {
+              console.log(JSON.stringify({
+                package: item.name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                fixAvailable: item.fixAvailable,
+                advisories: (item.via || []).map(v => typeof v === 'string' ? v : ({
+                  title: v.title, url: v.url, range: v.range, severity: v.severity
+                }))
+              }));
+            }
+          } catch (error) {
+            console.log('Could not parse npm audit JSON:', error.message);
+            console.log('npm audit exit code:', exitCode);
+          }
+          NODE
+
       - name: Typecheck and build Character Editor
         if: steps.request.outputs.task == 'character-editor'
         working-directory: AI-Game/tools/pomp/cloud-editor
