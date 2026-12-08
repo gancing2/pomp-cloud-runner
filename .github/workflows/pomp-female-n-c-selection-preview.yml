@@ -19,6 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Check out Runner request repository
+        if: github.event_name == 'push'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
       - name: Validate request-file trigger
         if: github.event_name == 'push'
         env:
@@ -32,9 +38,8 @@ jobs:
           requests = [p for p in changed if p.startswith("dispatch/c-selection-preview-requests/") and p.endswith(".json")]
           if len(requests) != 1:
               raise SystemExit(f"Expected exactly one request JSON, got: {requests}")
-          import subprocess
           path = requests[0]
-          raw = subprocess.check_output(["git", "show", f"{event['head_commit']['id']}:{path}"], text=True)
+          raw = open("Runner/" + path, encoding="utf-8").read()
           req = json.loads(raw)
           expected = {"repository": "gancing2/AI-Game", "ref": "subfeature/2d-game/character", "asset_repository": "gancing2/AI-Game", "asset_ref": "asset-inbox", "asset_path": "uploads/Gemini_Generated_Image_body.png", "task": "c-selection-placement-diagnostic"}
           if req != expected:
