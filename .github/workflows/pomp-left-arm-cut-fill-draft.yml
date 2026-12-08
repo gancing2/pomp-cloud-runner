@@ -1,4 +1,4 @@
-name: POMP Left Arm Cut and Fill Draft
+name: POMP Left Arm A-B Initial Split
 
 on:
   push:
@@ -33,79 +33,41 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Pillow
-        run: python -m pip install --disable-pip-version-check pillow numpy scipy
-      - name: Cut left arm and create conservative fill study
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Create initial left arm A-B split
         working-directory: AI-Game
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
-          from PIL import Image, ImageDraw, ImageOps, ImageFilter, ImageChops
+          from PIL import Image, ImageDraw, ImageOps, ImageChops
           import json, hashlib
-          root=Path(".")
           base=Path("previews/female-n-parts-v1")
           srcp=base/"step-02-upper-lower/versions/v008/female_n_upper_body.png"
-          torso_p=base/"step-03-right-arm/versions/v013/female_n_torso_after_right_arm.png"
-          mask_p=base/"step-03-right-arm/versions/v013/right_arm_mask.png"
-          out=base/"step-04-left-arm-drafts/mirror-mask-test-001"
-          for p in (srcp,torso_p,mask_p):
-              if not p.is_file(): raise SystemExit(f"Missing locked source: {p}")
+          maskp=base/"step-03-right-arm/versions/v013/right_arm_mask.png"
+          out=base/"step-04-left-arm-drafts/manual-brush-001"
+          for p in (srcp,maskp):
+              if not p.is_file(): raise SystemExit(f"找不到來源檔案：{p}")
           src=Image.open(srcp).convert("RGBA")
-          torso=Image.open(torso_p).convert("RGBA")
-          right_mask=Image.open(mask_p).convert("L")
-          if src.size!=(300,573) or torso.size!=src.size or right_mask.size!=src.size:
-              raise SystemExit("Source dimensions do not match locked 300x573 canvas.")
-          # Derive the true right-arm removal region from source-vs-Step03 torso alpha.
-          sa=src.getchannel("A"); ta=torso.getchannel("A")
-          missing=Image.new("L",src.size,0); mp=missing.load(); sap=sa.load(); tap=ta.load()
+          right_mask=Image.open(maskp).convert("L")
+          if src.size!=(300,573) or right_mask.size!=src.size:
+              raise SystemExit("來源尺寸不符，必須都是 300×573。")
+          alpha=src.getchannel("A")
+          # 只鏡像已確認右臂遮罩的位置，不翻轉任何人物像素。
+          mirrored=ImageOps.mirror(right_mask)
+          # 左臂應位於畫面右側；排除中心線另一側的遮罩雜訊。
+          left_mask=Image.new("L",src.size,0)
+          lp=left_mask.load(); mp=mirrored.load(); ap=alpha.load()
           for y in range(src.height):
               for x in range(src.width):
-                  if sap[x,y]>0 and tap[x,y]==0: mp[x,y]=255
-          # The Step03 published ownership mask must agree with the alpha delta.
-          rm=right_mask.load()
-          disagreement=sum(1 for y in range(src.height) for x in range(src.width)
-                           if (rm[x,y]>0)!=(mp[x,y]>0))
-          # Mirror only mask coordinates, never source pixels; keep only screen-right half.
-          mirrored=ImageOps.mirror(missing)
-          mm=mirrored.load()
-          left_mask=Image.new("L",src.size,0); lp=left_mask.load()
-          for y in range(src.height):
-              for x in range(src.width):
-                  if x>=src.width//2 and mm[x,y]>0 and sap[x,y]>0: lp[x,y]=255
-          # Union of existing right-arm ownership mask and mirrored left mask.
-          right=missing
-          both=Image.new("L",src.size,0); bp=both.load(); rp=right.load()
-          for y in range(src.height):
-              for x in range(src.width): bp[x,y]=255 if rp[x,y]>0 or lp[x,y]>0 else 0
-          left=src.copy(); left.putalpha(ImageChops.multiply(sa,left_mask))
-          body=src.copy(); body.putalpha(ImageChops.multiply(sa,Image.eval(both,lambda v:255-v)))
-          # Conservative procedural fill study: a separate, low-confidence translucent
-          # shape only inside the missing proximal cap; original visible arm pixels untouched.
-          # Use a softened copy of the mirrored cut boundary and sample nearby left-arm colors.
-          fill=Image.new("RGBA",src.size,(0,0,0,0))
-          # A candidate fill is deliberately limited to the proximal connected gap
-          # between the torso-side cut edge and the outer arm contour. No full arm redraw.
-          # Use nearest source colors from adjacent visible arm pixels via distance transform.
-          import numpy as np
-          from scipy.ndimage import distance_transform_edt, binary_erosion
-          arr=np.array(src)
-          valid=np.array(left_mask)>0
-          if not valid.any(): raise SystemExit("Mirrored left-arm mask contains no source pixels.")
-          # Keep the fill study strictly separate; extend only 1-3 px inward from the
-          # torso-facing boundary as a seam/edge continuity experiment.
-          interior=binary_erosion(valid,structure=np.ones((3,3)),border_value=0)
-          boundary=valid & ~interior
-          dist, inds=distance_transform_edt(~boundary,return_indices=True)
-          region=(np.array(both)>0) & (np.array(mirrored)>0)
-          region &= (dist<=3.0)
-          fy,fx=np.where(region)
-          fp=fill.load()
-          for y,x in zip(fy,fx):
-              sy,sx=inds[0,y,x],inds[1,y,x]
-              rgba=tuple(int(v) for v in arr[sy,sx])
-              fp[x,y]=(rgba[0],rgba[1],rgba[2],min(150,rgba[3]))
-          # QA previews.
+                  if x>=src.width//2 and mp[x,y]>127 and ap[x,y]>0:
+                      lp[x,y]=255
+          if left_mask.getbbox() is None:
+              raise SystemExit("鏡像後的左臂遮罩沒有覆蓋任何來源像素。")
+          # A=左臂；B=其餘上半身。兩張圖共用原始座標與畫布。
+          a=src.copy(); a.putalpha(ImageChops.multiply(alpha,left_mask))
+          b=src.copy(); b.putalpha(ImageChops.multiply(alpha,Image.eval(left_mask,lambda v:255-v)))
           def checker(im):
               bg=Image.new("RGBA",im.size,(235,235,235,255)); d=ImageDraw.Draw(bg)
               for yy in range(0,im.height,12):
@@ -113,67 +75,78 @@ jobs:
                       if ((xx//12)+(yy//12))%2:d.rectangle((xx,yy,xx+11,yy+11),fill=(190,190,190,255))
               bg.alpha_composite(im); return bg.convert("RGB")
           out.mkdir(parents=True,exist_ok=False)
-          mirrored.save(out/"mirrored_right_arm_missing_mask.png")
-          left_mask.save(out/"left_arm_extraction_mask.png")
-          left.save(out/"left_arm_unfilled.png")
-          body.save(out/"torso_both_arms_removed.png")
-          fill.save(out/"left_arm_fill_seam_study.png")
-          comp=Image.alpha_composite(body,left); comp=Image.alpha_composite(comp,fill)
-          comp.save(out/"torso_plus_left_arm_plus_fill_study.png")
-          # Montage with original, extracted arm, transparent gap, fill study.
-          panels=[("STEP 02 SOURCE",src),("LEFT ARM CUT",left),("TORSO / BOTH ARMS CUT",body),
-                  ("FILL STUDY (SEAM ONLY)",fill),("ASSEMBLY STUDY",comp)]
-          sheet=Image.new("RGB",(5*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
-          for i,(label,im) in enumerate(panels):
+          left_mask.save(out/"left_arm_initial_mask.png")
+          a.save(out/"A_left_arm_initial.png")
+          b.save(out/"B_body_initial.png")
+          # 合成圖只用於檢查 A+B 是否還原來源，不是第三個素材層。
+          merged=Image.alpha_composite(Image.new("RGBA",src.size,(0,0,0,0)),a)
+          merged=Image.alpha_composite(merged,b)
+          merged.save(out/"AB_reassembled_check.png")
+          # 放大左臂遮罩包圍範圍，方便檢查肩腋與胸側邊界。
+          box=left_mask.getbbox(); pad=10
+          crop=(max(0,box[0]-pad),max(0,box[1]-pad),min(300,box[2]+pad),min(573,box[3]+pad))
+          zoom=checker(a.crop(crop)).resize(((crop[2]-crop[0])*4,(crop[3]-crop[1])*4),Image.Resampling.NEAREST)
+          zoom.save(out/"A_left_arm_boundary_zoom.png")
+          sheet=Image.new("RGB",(3*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
+          for i,(label,im) in enumerate([("原始上半身",src),("A｜左臂",a),("B｜身體（已扣除左臂）",b)]):
               x=i*320+10; d.text((x,8),label,fill=(20,20,20)); sheet.paste(checker(im),(x,36))
-          sheet.save(out/"contact-sheet.png")
-          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
-          manifest={"status":"draft-not-approved","source_step02":str(srcp),"source_step02_sha256":sha(srcp),
-                    "source_step03_torso":str(torso_p),"source_step03_torso_sha256":sha(torso_p),
-                    "source_right_mask":str(mask_p),"source_right_mask_sha256":sha(mask_p),
-                    "canvas":[300,573],"right_mask_vs_alpha_delta_disagreement_pixels":disagreement,
-                    "method":"mirror alpha-difference mask coordinates only; preserve original Step02 pixels",
-                    "fill_method":"experimental 1-3px semi-transparent boundary color extension only; not anatomical reconstruction",
-                    "outputs":[p.name for p in out.iterdir()]}
+          sheet.save(out/"A_B_initial_contact_sheet.png")
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          manifest={
+            "狀態":"初始分離草稿，等待人工微調",
+            "來源上半身":str(srcp),"來源上半身_SHA256":sha(srcp),
+            "來源右臂遮罩":str(maskp),"來源右臂遮罩_SHA256":sha(maskp),
+            "畫布":[300,573],
+            "分離規則":"只水平鏡像右臂遮罩位置；不鏡像人物像素；A=左臂，B=其餘上半身",
+            "A像素數":sum(1 for v in left_mask.getdata() if v>0),
+            "B與A重疊像素數":0,
+            "補圖狀態":"未補被胸部遮住的半圓缺口；本次只分配來源中已存在的像素",
+            "outputs":[p.name for p in out.iterdir()]
+          }
           (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
-          readme="""# Step 04 left arm — cut and fill draft 001
+          readme="""# Step 04｜左臂 A/B 初始分離
 
-          **Draft only. Not accepted for production.**
+          **狀態：初始草稿，等待人工微調；不是正式素材。**
 
-          This test uses Step 02 v008 as the only pixel source. The right-arm missing-alpha region in Step 03 v013 is mirrored as a MASK only. No right-arm pixels are copied or mirrored.
+          ## 初始分離由程式完成
+          - 原始像素取自 Step 02 v008 完整上半身。
+          - 使用 Step 03 v013 已確認的右臂遮罩。
+          - 只水平鏡像遮罩位置，不鏡像人物像素。
+          - A 是左臂；B 是扣除左臂後的其餘上半身。
+          - A、B 共用 300×573 畫布與原始座標。
 
-          The left arm extraction preserves original Step 02 pixels. The body output removes both arm regions. The fill study is only a 1–3 px semi-transparent edge extension to inspect seam behavior; it does not reconstruct the hidden arm anatomy.
+          ## 圖片用途
+          - [A｜左臂初稿](A_left_arm_initial.png)：供編輯器載入與微調。
+          - [B｜身體初稿](B_body_initial.png)：檢查是否殘留左臂線條。
+          - [A+B 合成檢查](AB_reassembled_check.png)：確認兩層合回去能還原原圖。
+          - [左臂邊界放大圖](A_left_arm_boundary_zoom.png)：檢查肩膀、腋下及胸側切口。
+          - [初始遮罩](left_arm_initial_mask.png)：檢查程式初始分配範圍。
+          - [A/B 總覽](A_B_initial_contact_sheet.png)：快速比較原圖、A、B。
+          - [機器檢查資料](manifest.json)：來源雜湊、尺寸及像素數。
 
-          ## Contact sheet
-          ![Contact sheet](contact-sheet.png)
+          ## 人工微調
+          開啟 [左臂 A/B 圖章編輯器](https://pomp-cloud-editor.vercel.app/left-arm)。在 A 畫布塗抹會移到 B；在 B 畫布塗抹會移到 A。可調整筆刷大小，青色圓框顯示作用範圍。
 
-          ## Individual outputs
-          - [Unfilled left arm](left_arm_unfilled.png)
-          - [Torso with both arms removed](torso_both_arms_removed.png)
-          - [Fill seam study](left_arm_fill_seam_study.png)
-          - [Assembly study](torso_plus_left_arm_plus_fill_study.png)
-          - [Mirrored mask](mirrored_right_arm_missing_mask.png)
-          - [Manifest](manifest.json)
-
-          QA: inspect shoulder/axilla and chest-facing semicircular notch. If the notch is larger than the seam study, stop before claiming the arm is complete; it needs a separate anatomy fill pass.
+          ## 重要限制
+          胸部遮住的半圓缺口是原圖中不存在的像素，本次不會自動補出。先完成 A/B 分配與殘線清理，再獨立處理缺口補圖。
           """
           (out/"README.md").write_text(readme)
-          print(f"LEFT_ARM_DRAFT_OK disagreement={disagreement} left_pixels={sum(1 for v in left_mask.getdata() if v)}")
+          print(f"LEFT_ARM_AB_READY A_pixels={manifest['A像素數']} bbox={box} canvas={src.size}")
           PY
-      - name: Publish draft
+      - name: Publish initial A-B draft
         working-directory: AI-Game
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add previews/female-n-parts-v1/step-04-left-arm-drafts/mirror-mask-test-001/
-          git commit -m "draft: left arm mirrored mask cut and fill study"
+          git add previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/
+          git commit -m "draft: create mirrored-mask left arm A-B split"
           git fetch origin subfeature/2d-game/character
           git rebase origin/subfeature/2d-game/character
           git push origin HEAD:subfeature/2d-game/character
       - uses: actions/upload-artifact@v4
         with:
-          name: female-n-left-arm-cut-fill-draft-001
-          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/mirror-mask-test-001/
+          name: female-n-left-arm-ab-initial-001
+          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/
           if-no-files-found: error
           retention-days: 14
