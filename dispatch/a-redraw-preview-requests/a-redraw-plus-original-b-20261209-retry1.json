@@ -1,0 +1,7 @@
+{
+  "repository": "gancing2/AI-Game",
+  "ref": "asset-inbox",
+  "new_a": "uploads/A_Redraw.png",
+  "old_b": "assets/2d/characters/player/parts/female_n_torso_B.png",
+  "task": "composite-a-redraw-with-original-b"
+}
