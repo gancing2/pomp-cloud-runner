@@ -34,12 +34,13 @@ jobs:
           python - <<'PY'
           import json, glob
           paths = glob.glob("Runner/dispatch/c-selection-preview-requests/*.json")
-          if len(paths) != 1:
-              raise SystemExit(f"Expected exactly one request JSON, got: {paths}")
-          req = json.load(open(paths[0], encoding="utf-8"))
+          if not paths:
+              raise SystemExit("No C placement request JSON found.")
           expected = {"repository": "gancing2/AI-Game", "ref": "subfeature/2d-game/character", "asset_repository": "gancing2/AI-Game", "asset_ref": "asset-inbox", "asset_path": "uploads/Gemini_Generated_Image_body.png", "task": "c-selection-placement-diagnostic"}
-          if req != expected:
-              raise SystemExit(f"Request schema/value mismatch: {req}")
+          for path in paths:
+              req = json.load(open(path, encoding="utf-8"))
+              if req != expected:
+                  raise SystemExit(f"Request schema/value mismatch in {path}: {req}")
           print("Validated C placement diagnostic request.")
           PY
       - name: Check out Character Feature
