@@ -1,0 +1,180 @@
+name: POMP Left Arm Cut and Fill Draft
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/left-arm-cut-fill-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pomp-left-arm-cut-fill-draft
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
+      - uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Cut left arm and create conservative fill study
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageOps, ImageFilter
+          import json, hashlib
+          root=Path(".")
+          base=Path("previews/female-n-parts-v1")
+          srcp=base/"step-02-upper-lower/versions/v008/female_n_upper_body.png"
+          torso_p=base/"step-03-right-arm/versions/v013/female_n_torso_after_right_arm.png"
+          mask_p=base/"step-03-right-arm/versions/v013/right_arm_mask.png"
+          out=base/"step-04-left-arm-drafts/mirror-mask-test-001"
+          for p in (srcp,torso_p,mask_p):
+              if not p.is_file(): raise SystemExit(f"Missing locked source: {p}")
+          src=Image.open(srcp).convert("RGBA")
+          torso=Image.open(torso_p).convert("RGBA")
+          right_mask=Image.open(mask_p).convert("L")
+          if src.size!=(300,573) or torso.size!=src.size or right_mask.size!=src.size:
+              raise SystemExit("Source dimensions do not match locked 300x573 canvas.")
+          # Derive the true right-arm removal region from source-vs-Step03 torso alpha.
+          sa=src.getchannel("A"); ta=torso.getchannel("A")
+          missing=Image.new("L",src.size,0); mp=missing.load(); sap=sa.load(); tap=ta.load()
+          for y in range(src.height):
+              for x in range(src.width):
+                  if sap[x,y]>0 and tap[x,y]==0: mp[x,y]=255
+          # The Step03 published ownership mask must agree with the alpha delta.
+          rm=right_mask.load()
+          disagreement=sum(1 for y in range(src.height) for x in range(src.width)
+                           if (rm[x,y]>0)!=(mp[x,y]>0))
+          # Mirror only mask coordinates, never source pixels; keep only screen-right half.
+          mirrored=ImageOps.mirror(missing)
+          mm=mirrored.load()
+          left_mask=Image.new("L",src.size,0); lp=left_mask.load()
+          for y in range(src.height):
+              for x in range(src.width):
+                  if x>=src.width//2 and mm[x,y]>0 and sap[x,y]>0: lp[x,y]=255
+          # Union of existing right-arm ownership mask and mirrored left mask.
+          cutmask=ImageChops=None
+          right=missing
+          both=Image.new("L",src.size,0); bp=both.load(); rp=right.load()
+          for y in range(src.height):
+              for x in range(src.width): bp[x,y]=255 if rp[x,y]>0 or lp[x,y]>0 else 0
+          left=src.copy(); left.putalpha(ImageChops.multiply(sa,left_mask))
+          body=src.copy(); body.putalpha(ImageChops.multiply(sa,Image.eval(both,lambda v:255-v)))
+          # Conservative procedural fill study: a separate, low-confidence translucent
+          # shape only inside the missing proximal cap; original visible arm pixels untouched.
+          # Use a softened copy of the mirrored cut boundary and sample nearby left-arm colors.
+          fill=Image.new("RGBA",src.size,(0,0,0,0))
+          # A candidate fill is deliberately limited to the proximal connected gap
+          # between the torso-side cut edge and the outer arm contour. No full arm redraw.
+          # Use nearest source colors from adjacent visible arm pixels via distance transform.
+          import numpy as np
+          from scipy.ndimage import distance_transform_edt, binary_erosion
+          arr=np.array(src)
+          valid=np.array(left_mask)>0
+          if not valid.any(): raise SystemExit("Mirrored left-arm mask contains no source pixels.")
+          # Keep the fill study strictly separate; extend only 1-3 px inward from the
+          # torso-facing boundary as a seam/edge continuity experiment.
+          interior=binary_erosion(valid,structure=np.ones((3,3)),border_value=0)
+          boundary=valid & ~interior
+          dist, inds=distance_transform_edt(~boundary,return_indices=True)
+          region=(np.array(both)>0) & (np.array(mirrored)>0)
+          region &= (dist<=3.0)
+          fy,fx=np.where(region)
+          fp=fill.load()
+          for y,x in zip(fy,fx):
+              sy,sx=inds[0,y,x],inds[1,y,x]
+              rgba=tuple(int(v) for v in arr[sy,sx])
+              fp[x,y]=(rgba[0],rgba[1],rgba[2],min(150,rgba[3]))
+          # QA previews.
+          def checker(im):
+              bg=Image.new("RGBA",im.size,(235,235,235,255)); d=ImageDraw.Draw(bg)
+              for yy in range(0,im.height,12):
+                  for xx in range(0,im.width,12):
+                      if ((xx//12)+(yy//12))%2:d.rectangle((xx,yy,xx+11,yy+11),fill=(190,190,190,255))
+              bg.alpha_composite(im); return bg.convert("RGB")
+          out.mkdir(parents=True,exist_ok=False)
+          mirrored.save(out/"mirrored_right_arm_missing_mask.png")
+          left_mask.save(out/"left_arm_extraction_mask.png")
+          left.save(out/"left_arm_unfilled.png")
+          body.save(out/"torso_both_arms_removed.png")
+          fill.save(out/"left_arm_fill_seam_study.png")
+          comp=Image.alpha_composite(body,left); comp=Image.alpha_composite(comp,fill)
+          comp.save(out/"torso_plus_left_arm_plus_fill_study.png")
+          # Montage with original, extracted arm, transparent gap, fill study.
+          panels=[("STEP 02 SOURCE",src),("LEFT ARM CUT",left),("TORSO / BOTH ARMS CUT",body),
+                  ("FILL STUDY (SEAM ONLY)",fill),("ASSEMBLY STUDY",comp)]
+          sheet=Image.new("RGB",(5*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
+          for i,(label,im) in enumerate(panels):
+              x=i*320+10; d.text((x,8),label,fill=(20,20,20)); sheet.paste(checker(im),(x,36))
+          sheet.save(out/"contact-sheet.png")
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          manifest={"status":"draft-not-approved","source_step02":str(srcp),"source_step02_sha256":sha(srcp),
+                    "source_step03_torso":str(torso_p),"source_step03_torso_sha256":sha(torso_p),
+                    "source_right_mask":str(mask_p),"source_right_mask_sha256":sha(mask_p),
+                    "canvas":[300,573],"right_mask_vs_alpha_delta_disagreement_pixels":disagreement,
+                    "method":"mirror alpha-difference mask coordinates only; preserve original Step02 pixels",
+                    "fill_method":"experimental 1-3px semi-transparent boundary color extension only; not anatomical reconstruction",
+                    "outputs":[p.name for p in out.iterdir()]}
+          (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
+          readme="""# Step 04 left arm — cut and fill draft 001
+
+          **Draft only. Not accepted for production.**
+
+          This test uses Step 02 v008 as the only pixel source. The right-arm missing-alpha region in Step 03 v013 is mirrored as a MASK only. No right-arm pixels are copied or mirrored.
+
+          The left arm extraction preserves original Step 02 pixels. The body output removes both arm regions. The fill study is only a 1–3 px semi-transparent edge extension to inspect seam behavior; it does not reconstruct the hidden arm anatomy.
+
+          ## Contact sheet
+          ![Contact sheet](contact-sheet.png)
+
+          ## Individual outputs
+          - [Unfilled left arm](left_arm_unfilled.png)
+          - [Torso with both arms removed](torso_both_arms_removed.png)
+          - [Fill seam study](left_arm_fill_seam_study.png)
+          - [Assembly study](torso_plus_left_arm_plus_fill_study.png)
+          - [Mirrored mask](mirrored_right_arm_missing_mask.png)
+          - [Manifest](manifest.json)
+
+          QA: inspect shoulder/axilla and chest-facing semicircular notch. If the notch is larger than the seam study, stop before claiming the arm is complete; it needs a separate anatomy fill pass.
+          """
+          (out/"README.md").write_text(readme)
+          print(f"LEFT_ARM_DRAFT_OK disagreement={disagreement} left_pixels={sum(1 for v in left_mask.getdata() if v)}")
+          PY
+      - name: Publish draft
+        working-directory: AI-Game
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-04-left-arm-drafts/mirror-mask-test-001/
+          git commit -m "draft: left arm mirrored mask cut and fill study"
+          git fetch origin subfeature/2d-game/character
+          git rebase origin/subfeature/2d-game/character
+          git push origin HEAD:subfeature/2d-game/character
+      - uses: actions/upload-artifact@v4
+        with:
+          name: female-n-left-arm-cut-fill-draft-001
+          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/mirror-mask-test-001/
+          if-no-files-found: error
+          retention-days: 14
