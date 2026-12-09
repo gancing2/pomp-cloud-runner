@@ -88,7 +88,7 @@ jobs:
               x0,y0,x1,y1=bbox
               full.crop(bbox).save(parts/f'{pid}.png',optimize=True)
               entries[pid].update({'file':f'parts/{pid}.png','canvas_position':[x0,y0],'size':[x1-x0,y1-y0],'source_canvas':list(canvas),'alpha_bbox':list(bbox),'source':f'unpacked/upper/{filename}','status':'review'})
-          order=['left_leg','right_leg','crotch','torso','right_arm','left_arm','head']
+          order=['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']
           composite=Image.new('RGBA',canvas,(0,0,0,0))
           for pid in order:
               e=entries[pid]; im=Image.open(dest/e['file']).convert('RGBA')
@@ -112,7 +112,8 @@ jobs:
           manifest['formal_parts']=[entries[x] for x in ['head','torso','right_arm','left_arm','crotch','left_leg','right_leg']]
           manifest['upper_body_update']={'source_archive':'uploads/upper.zip','source_branch':'asset-unpack','source_directory':'unpacked/upper','status':'review_only_until_visual_approval'}
           manifest.setdefault('assembly',{})['status']='reassembled_with_upper_zip_review'
-          manifest['assembly']['file']='composite.png'; manifest['assembly']['comparison']='whole_body_comparison.png'
+          manifest['assembly']['layer_order']=['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']
+          manifest['assembly']['file']='composite.png'; manifest['assembly']['layer_order']=['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']; manifest['assembly']['comparison']='whole_body_comparison.png'
           (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\\n',encoding='utf-8')
           readme=(dest/'README.md').read_text()
           readme += '\\n\\n## 上半身 upper.zip 更新\\n\\n- torso、right_arm、left_arm 已替換為 upper.zip 的修正版，裁除透明留白並保留 300×573 原畫布座標。\\n- 本次只替換軀幹與左右手臂；頭部、跨部和雙腿保持原樣。\\n- 三件狀態均為 review，請先檢查肩線、胸型與手臂接縫。\\n'
@@ -155,7 +156,7 @@ jobs:
               full.crop(bbox).save(parts/f'{pid}.png',optimize=True)
               entries[pid].update({'file':f'parts/{pid}.png','canvas_position':[x0,y0],'size':[x1-x0,y1-y0],'source_canvas':list(canvas),'alpha_bbox':list(bbox),'source':f'unpacked/lower_body_3partsV2/{filename}','status':'review'})
           composite=Image.new('RGBA',canvas,(0,0,0,0))
-          for pid in ['left_leg','right_leg','crotch','torso','right_arm','left_arm','head']:
+          for pid in ['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']:
               e=entries[pid]; im=Image.open(dest/e['file']).convert('RGBA')
               if im.size!=tuple(e['size']): raise SystemExit(f'{pid}: file size does not match manifest')
               composite.alpha_composite(im,tuple(e['canvas_position']))
@@ -369,7 +370,7 @@ jobs:
               layer=Image.new("RGBA",canvas,(0,0,0,0))
               layer.alpha_composite(im,tuple(e["canvas_position"]))
               return layer
-          order=[("left_leg",low_layers["left_leg"]),("right_leg",low_layers["right_leg"]),("crotch",low_layers["crotch"]),("torso",place_trimmed("torso")),("right_arm",place_trimmed("right_arm")),("left_arm",place_trimmed("left_arm")),("head",place_trimmed("head"))]
+          order=[("left_leg",low_layers["left_leg"]),("right_leg",low_layers["right_leg"]),("crotch",low_layers["crotch"]),("right_arm",place_trimmed("right_arm")),("left_arm",place_trimmed("left_arm")),("torso",place_trimmed("torso")),("head",place_trimmed("head"))]
           composite=Image.new("RGBA",canvas,(0,0,0,0))
           for _,layer in order: composite.alpha_composite(layer)
           composite.save(dest/"composite.png",optimize=True)
