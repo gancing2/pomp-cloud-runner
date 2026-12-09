@@ -114,9 +114,9 @@ jobs:
           manifest.setdefault('assembly',{})['status']='reassembled_with_upper_zip_review'
           manifest['assembly']['layer_order']=['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']
           manifest['assembly']['file']='composite.png'; manifest['assembly']['layer_order']=['left_leg','right_leg','crotch','right_arm','left_arm','torso','head']; manifest['assembly']['comparison']='whole_body_comparison.png'
-          (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\\n',encoding='utf-8')
+          (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           readme=(dest/'README.md').read_text()
-          readme += '\\n\\n## 上半身 upper.zip 更新\\n\\n- torso、right_arm、left_arm 已替換為 upper.zip 的修正版，裁除透明留白並保留 300×573 原畫布座標。\\n- 本次只替換軀幹與左右手臂；頭部、跨部和雙腿保持原樣。\\n- 三件狀態均為 review，請先檢查肩線、胸型與手臂接縫。\\n'
+          readme += '\n\n## 上半身 upper.zip 更新\n\n- torso、right_arm、left_arm 已替換為 upper.zip 的修正版，裁除透明留白並保留 300×573 原畫布座標。\n- 本次只替換軀幹與左右手臂；頭部、跨部和雙腿保持原樣。\n- 三件狀態均為 review，請先檢查肩線、胸型與手臂接縫。\n'
           (dest/'README.md').write_text(readme,encoding='utf-8')
           print(json.dumps({pid:{'position':entries[pid]['canvas_position'],'size':entries[pid]['size'],'status':entries[pid]['status']} for pid in sources},ensure_ascii=False,indent=2))
           PY
