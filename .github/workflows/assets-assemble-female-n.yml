@@ -48,6 +48,27 @@ jobs:
           persist-credentials: true
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check Pillow
+      - name: Inspect original and part canvas geometry
+        run: |
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          root=Path("source")
+          files=[
+            "artifacts/pomp-human-female-n/female_n_foreground_candidate.png",
+            "artifacts/pomp-human-female-n/female_n_foreground_checkerboard.png",
+            "previews/female-n-parts-v1/step-01-head-torso/versions/v012/female_n_head_torso_assembled.png",
+            "previews/female-n-parts-v1/step-01-head-torso/versions/v012/female_n_head.png",
+            "previews/female-n-parts-v1/step-01-head-torso/versions/v012/female_n_torso.png",
+            "previews/female-n-parts-v1/step-02-upper-lower/versions/v008/female_n_upper_body.png",
+            "previews/female-n-parts-v1/step-03-right-arm/versions/v013/female_n_right_arm.png",
+            "previews/female-n-parts-v1/step-03-right-arm/versions/v013/female_n_torso_after_right_arm.png",
+            "previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/A_left_arm_renew.png",
+          ]
+          for f in files:
+            im=Image.open(root/f).convert("RGBA")
+            print(f, "size=",im.size,"alpha_bbox=",im.getchannel("A").getbbox())
+          PY
       - name: Consolidate all seven completed parts
         env:
           DESTINATION: ${{ steps.req.outputs.destination }}
