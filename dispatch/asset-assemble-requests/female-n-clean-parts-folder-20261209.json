@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Keep only the seven formal rig parts in parts/; move legacy upper_body and lower_body intermediates into history/intermediates/."
+}
