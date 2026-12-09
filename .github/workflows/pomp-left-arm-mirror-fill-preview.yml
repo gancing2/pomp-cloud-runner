@@ -116,22 +116,22 @@ jobs:
 
           **狀態：僅供視覺確認，不是正式 A。原始 A/B 未修改。**
 
-          右臂像素水平鏡像後，向左臂靠身體方向分別延伸 4、8、12 px，形成三個 C 候選。請先看三欄比較，再檢查各候選的 C 單獨圖與 A+C 圖。
+          右臂像素水平鏡像後，向左臂靠身體方向分別延伸 16、24、32 px，形成三個 C 候選。請先看三欄比較，再檢查各候選的 C 單獨圖與 A+C 圖。
 
           ![16、24、32px A+C 候選比較](AC_mirror_fill_comparison.png)
 
           ## 個別預覽
-          ### 4px
-          ![A+C 4px](AC_preview_16px.png)
-          ![C 4px](C_only_16px.png)
+          ### 16px
+          ![A+C 16px](AC_preview_16px.png)
+          ![C 16px](C_only_16px.png)
 
-          ### 8px
-          ![A+C 8px](AC_preview_24px.png)
-          ![C 8px](C_only_24px.png)
+          ### 24px
+          ![A+C 24px](AC_preview_24px.png)
+          ![C 24px](C_only_24px.png)
 
-          ### 12px
-          ![A+C 12px](AC_preview_32px.png)
-          ![C 12px](C_only_32px.png)
+          ### 32px
+          ![A+C 32px](AC_preview_32px.png)
+          ![C 32px](C_only_32px.png)
 
           ## 注意
           這是以鏡像像素延伸內側輪廓的草稿，不代表已精確重建被胸部遮住的原始紋理。A/B 原始檔未修改。C 可能暫時覆蓋 B；確認候選後，正式合併時必須同步從 B 移除相同區域，再驗證 A_final+B。
