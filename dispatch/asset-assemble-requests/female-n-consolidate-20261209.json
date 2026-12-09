@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Migrate all seven completed formal female_n parts from their existing Step 01-04 outputs; restore the correct clean transparent Step 01 source and the side-by-side full-body comparison."
+}
