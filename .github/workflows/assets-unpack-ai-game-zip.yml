@@ -1,0 +1,148 @@
+name: Assets — Unpack ZIP from AI-Game
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "dispatch/asset-unpack-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asset-unpack-request
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Resolve and validate request
+        id: request
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/asset-unpack-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .source_branch == "asset-inbox" and
+            .target_branch == "asset-unpack" and
+            .archive == "lower_body_3parts.zip"
+          ' "$request_file" >/dev/null
+          echo "archive=$(jq -r '.archive' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "Validated asset unpack request: $request_file"
+
+      - name: Check out uploaded source assets
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out dedicated extraction branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-unpack
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install image inspection dependency
+        run: python -m pip install --disable-pip-version-check Pillow
+
+      - name: Safely extract ZIP and inspect PNG metadata
+        env:
+          ARCHIVE_NAME: ${{ steps.request.outputs.archive }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, BadZipFile
+          import json, os, shutil
+          from PIL import Image
+
+          archive = Path("source/uploads") / os.environ["ARCHIVE_NAME"]
+          if not archive.is_file():
+              raise SystemExit(f"ZIP not found: {archive}")
+
+          output = Path("target/unpacked") / archive.stem
+          if output.exists():
+              shutil.rmtree(output)
+          output.mkdir(parents=True)
+
+          try:
+              with ZipFile(archive) as zf:
+                  files = [entry for entry in zf.infolist() if not entry.is_dir()]
+                  if len(files) > 100:
+                      raise ValueError("ZIP contains more than 100 files")
+                  if sum(entry.file_size for entry in files) > 100 * 1024 * 1024:
+                      raise ValueError("Uncompressed ZIP exceeds 100 MB")
+
+                  manifest = []
+                  for entry in files:
+                      relative = Path(entry.filename)
+                      if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+                          raise ValueError(f"Unsafe archive path: {entry.filename}")
+                      unix_mode = (entry.external_attr >> 16) & 0o170000
+                      if unix_mode == 0o120000:
+                          raise ValueError(f"Symlink is not allowed: {entry.filename}")
+
+                      destination = output.joinpath(*relative.parts)
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(entry) as src, destination.open("wb") as dst:
+                          shutil.copyfileobj(src, dst)
+
+                      item = {"file": entry.filename, "bytes": entry.file_size}
+                      if destination.suffix.lower() == ".png":
+                          try:
+                              with Image.open(destination) as im:
+                                  item.update({
+                                      "width": im.width,
+                                      "height": im.height,
+                                      "mode": im.mode,
+                                      "has_alpha": "A" in im.getbands(),
+                                      "alpha_bbox": list(im.getchannel("A").getbbox()) if "A" in im.getbands() and im.getchannel("A").getbbox() else None
+                                  })
+                          except Exception as exc:
+                              item["image_error"] = str(exc)
+                      manifest.append(item)
+
+                  (output / "extraction_manifest.json").write_text(
+                      json.dumps({"archive": archive.name, "files": manifest}, ensure_ascii=False, indent=2) + "\n",
+                      encoding="utf-8"
+                  )
+          except BadZipFile as exc:
+              raise SystemExit(f"Invalid ZIP archive: {exc}")
+
+          print(f"Extracted {archive.name} to {output}")
+          PY
+
+      - name: Commit extraction to asset-unpack
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add unpacked/
+          if git diff --cached --quiet; then
+            echo "No extraction changes to publish."
+          else
+            git commit -m "assets: unpack lower_body_3parts.zip"
+            git push origin HEAD:asset-unpack
+          fi
