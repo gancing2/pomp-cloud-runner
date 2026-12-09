@@ -116,15 +116,46 @@ jobs:
               raise SystemExit(f"Original full-body source missing: {original_source}")
           shutil.copy2(original_source, dest / "original_full_body.png")
 
+          # Also physically migrate and trim the two approved body layers.
+          approved_sources = {
+              "upper_body": Path("target/assets/2d/characters/player/parts/female_n_upper_body.png"),
+              "lower_body": Path("target/assets/2d/characters/player/parts/female_n_lower_body.png"),
+          }
+          approved = {}
+          approved_layers = []
+          for part_id, src_path in approved_sources.items():
+              im = Image.open(src_path).convert("RGBA")
+              if im.size != canvas:
+                  raise SystemExit(f"{src_path}: expected {canvas}, got {im.size}")
+              bbox = im.getchannel("A").getbbox()
+              if bbox is None:
+                  raise SystemExit(f"{src_path}: empty alpha channel")
+              cropped = im.crop(bbox)
+              cropped.save(parts_dir / f"{part_id}.png", optimize=True)
+              x0, y0, x1, y1 = bbox
+              approved[part_id] = {"file": f"parts/{part_id}.png", "canvas_position": [x0,y0], "size": [x1-x0,y1-y0], "source_canvas": list(canvas), "alpha_bbox": list(bbox), "status": "approved"}
+              layer = Image.new("RGBA", canvas, (0,0,0,0))
+              layer.alpha_composite(cropped, (x0,y0))
+              approved_layers.append(layer)
+
+          full_composite = Image.new("RGBA", canvas, (0,0,0,0))
+          for layer in approved_layers:
+              full_composite.alpha_composite(layer)
+          full_composite.save(dest / "composite.png", optimize=True)
+          shutil.copy2(source / "lower_body_3parts_preview.png", dest / "lower_body_3parts_preview.png")
+
           manifest_path = dest / "manifest.json"
           existing = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
           existing["canvas"] = list(canvas)
+          existing["approved"] = [{"id": key, **value, "version": "v008"} for key, value in approved.items()]
+          existing["approved_part_placements"] = approved
           existing["migrated_review_parts"] = parts
           existing["whole_body_comparison"] = {
               "original": "original_full_body.png",
-              "lower_body_candidate_composite": "lower_body_3parts_composite.png",
-              "required_final_layout": "original full body and fully reassembled full body side-by-side at identical scale",
-              "status": "partial_review_only"
+              "reassembled": "composite.png",
+              "required_final_layout": "original full body and reassembled full body side-by-side at identical scale",
+              "status": "approved_two_layer_baseline",
+              "lower_body_three_part_candidate": "lower_body_3parts_composite.png"
           }
           existing.setdefault("notes", [])
           existing["notes"] = [n for n in existing["notes"] if "temporary external links" not in n]
@@ -132,25 +163,42 @@ jobs:
           manifest_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
           readme_path = dest / "README.md"
-          readme = readme_path.read_text(encoding="utf-8") if readme_path.exists() else "# Female N assets\n"
-          readme = readme.replace(
-              "![](https://raw.githubusercontent.com/gancing2/AI-Game/asset-unpack/unpacked/lower_body_3parts/lower_body_3parts_composite.png)",
-              "![](./lower_body_3parts_composite.png)"
-          )
-          readme = readme.replace(
-              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/crotch_full.png",
-              "./parts/crotch.png"
-          ).replace(
-              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/leg_left_full.png",
-              "./parts/left_leg.png"
-          ).replace(
-              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/leg_right_full.png",
-              "./parts/right_leg.png"
-          )
-          readme += "\n\n## 已遷入的裁切 PNG（Review）\n\n"
-          readme += "| 原始全身參考 | 下半身三件重組（透明背景，300×573） |\n|---|---|\n"
-          readme += "| ![](./original_full_body.png) | ![](./lower_body_3parts_composite.png) |\n\n"
-          readme += "三件部件已裁除外圍透明區，原畫布 x/y 位置保存在 manifest.json。此組仍為 Review，尚未取代 Approved 下半身。\n"
+          readme = """# Female N — Character Parts & Assembly Preview
+
+> Female N 中立姿勢素材。原始畫布固定為 **300 × 573 px**。本資料夾內的 PNG 均為實際遷入檔案，不使用其他分支的圖片熱連結。
+
+## 全身重組對照（同尺寸、同縮放）
+
+| 原始全身素材 | 依裁切部件與座標重組 |
+|---|---|
+| ![](./original_full_body.png) | ![](./composite.png) |
+
+## 已定案的上、下半身部件
+
+| 上半身（已裁透明留白） | 下半身（已裁透明留白） |
+|---|---|
+| ![](./parts/upper_body.png) | ![](./parts/lower_body.png) |
+
+## 下半身三件拆分候選（Review）
+
+| 跨部 | 左腿 | 右腿 |
+|---|---|---|
+| ![](./parts/crotch.png) | ![](./parts/left_leg.png) | ![](./parts/right_leg.png) |
+
+### 三件候選重組（原畫布位置）
+
+![](./lower_body_3parts_composite.png)
+
+[開啟本地遷入的四格檢查預覽](./lower_body_3parts_preview.png)
+
+## 座標與規則
+
+- manifest.json 保存每張裁切圖的原畫布 x/y、寬高與狀態。
+- 所有部件 PNG 均裁至非透明 alpha bbox；重組時依 manifest 放回 300×573 原畫布。
+- 上、下半身兩件重組圖是目前基準；跨部與雙腿三件拆分仍是 Review，不取代已定案素材。
+- 三件候選目前與跨部有 alpha 重疊，需先解決再驗收。
+- Pivot 暫不作為骨架規格，待 rigging 階段再定義。
+"""
           readme_path.write_text(readme, encoding="utf-8")
 
           print(json.dumps({"migrated": parts, "original": str(dest / "original_full_body.png"), "composite": str(dest / "lower_body_3parts_composite.png")}, ensure_ascii=False, indent=2))
