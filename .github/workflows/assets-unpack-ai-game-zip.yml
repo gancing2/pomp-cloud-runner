@@ -39,9 +39,10 @@ jobs:
             .repository == "gancing2/AI-Game" and
             .source_branch == "asset-inbox" and
             .target_branch == "asset-unpack" and
-            .archive == "lower_body_3parts.zip"
+            .archive == "lower_body_3partsV2.zip"
           ' "$request_file" >/dev/null
           echo "archive=$(jq -r '.archive' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "output_dir=$(basename "$(jq -r '.archive' "$request_file")" .zip)" >> "$GITHUB_OUTPUT"
           echo "Validated asset unpack request: $request_file"
 
       - name: Check out uploaded source assets
@@ -133,14 +134,16 @@ jobs:
           PY
 
       - name: Build transparent-layer QA preview and overlap report
+        env:
+          OUTPUT_DIR: ${{ steps.request.outputs.output_dir }}
         run: |
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageDraw
-          import json
+          import json, os
 
-          folder = Path("target/unpacked/lower_body_3parts")
+          folder = Path("target/unpacked") / os.environ["OUTPUT_DIR"]
           names = ["crotch_full.png", "leg_left_full.png", "leg_right_full.png"]
           layers = []
           report = {"canvas": [300, 573], "layers": {}, "pairwise_alpha_overlap_pixels": {}}
