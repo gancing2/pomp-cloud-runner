@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Rebuild torso correctly from Step 01 headless body minus both completed arms and lower-body parts; filter disconnected specks; rebuild full seven-part comparison."
+}
