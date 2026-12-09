@@ -1,0 +1,10 @@
+{
+  "request_id": "1796777034380",
+  "source_repo": "gancing2/AI-Game",
+  "source_branch": "subfeature/2d-game/character",
+  "source_path": "previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001",
+  "ownership_mask": "left_arm_ownership.png",
+  "manual_transfers": "manual_transfers.json",
+  "saved_commit": "973cf3b180ae16f26b389d60767f9b58a35b2ada",
+  "created_at": "2026-12-09T00:43:54.381Z"
+}\n
