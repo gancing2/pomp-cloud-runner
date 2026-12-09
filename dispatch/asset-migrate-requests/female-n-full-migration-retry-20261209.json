@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "source_branch": "asset-unpack",
+  "target_branch": "subfeature/2d-game/character",
+  "source_folder": "unpacked/lower_body_3parts",
+  "destination_folder": "assets/2d/characters/player/poses/female_n"
+}
