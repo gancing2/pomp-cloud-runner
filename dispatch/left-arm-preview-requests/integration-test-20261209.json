@@ -1,0 +1,9 @@
+{
+  "request_id": "manual-brush-integration-test-20261209",
+  "source_repo": "gancing2/AI-Game",
+  "source_branch": "subfeature/2d-game/character",
+  "source_path": "previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001",
+  "ownership_mask": "left_arm_ownership.png",
+  "manual_transfers": "manual_transfers.json",
+  "created_at": "2026-12-09T00:15:09.189Z"
+}
