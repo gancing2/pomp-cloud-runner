@@ -31,6 +31,7 @@ jobs:
           jq -e '.schema_version == 1 and .repository == "gancing2/AI-Game" and .branch == "subfeature/2d-game/character" and .destination == "assets/2d/characters/player/poses/female_n"' "$request_file" >/dev/null
           echo "destination=$(jq -r '.destination' "$request_file")" >> "$GITHUB_OUTPUT"
           echo "lower_body_only=$(jq -r '.lower_body_only // false' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "upper_body_only=$(jq -r '.upper_body_only // false' "$request_file")" >> "$GITHUB_OUTPUT"
       - name: Check out completed source assets
         uses: actions/checkout@v4
         with:
@@ -40,7 +41,7 @@ jobs:
           path: source
           persist-credentials: false
       - name: Check out extracted lower-body assets
-        if: ${{ steps.req.outputs.lower_body_only == 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only == 'true' || steps.req.outputs.upper_body_only == 'true' }}
         uses: actions/checkout@v4
         with:
           repository: gancing2/AI-Game
@@ -58,6 +59,66 @@ jobs:
           persist-credentials: true
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check Pillow
+      - name: Update only upper-body formal parts from upper.zip
+        if: ${{ steps.req.outputs.upper_body_only == 'true' }}
+        env:
+          DESTINATION: ${{ steps.req.outputs.destination }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import json, os
+          canvas=(300,573)
+          src=Path('unpack/unpacked/upper')
+          dest=Path('target')/os.environ['DESTINATION']
+          parts=dest/'parts'
+          manifest=json.loads((dest/'manifest.json').read_text())
+          entries={e['id']:e for e in manifest['formal_parts']}
+          sources={
+            'torso':('female_n_torso_no_arms.png','軀幹（雙臂已移除）'),
+            'right_arm':('female_n_right_arm_fixed.png','右臂修正版'),
+            'left_arm':('female_n_left_arm_fixed.png','左臂修正版')
+          }
+          for pid,(filename,label) in sources.items():
+              full=Image.open(src/filename).convert('RGBA')
+              if full.size!=canvas: raise SystemExit(f'{filename}: expected {canvas}, got {full.size}')
+              bbox=full.getchannel('A').getbbox()
+              if not bbox: raise SystemExit(f'{filename}: empty alpha')
+              x0,y0,x1,y1=bbox
+              full.crop(bbox).save(parts/f'{pid}.png',optimize=True)
+              entries[pid].update({'file':f'parts/{pid}.png','canvas_position':[x0,y0],'size':[x1-x0,y1-y0],'source_canvas':list(canvas),'alpha_bbox':list(bbox),'source':f'unpacked/upper/{filename}','status':'review'})
+          order=['left_leg','right_leg','crotch','torso','right_arm','left_arm','head']
+          composite=Image.new('RGBA',canvas,(0,0,0,0))
+          for pid in order:
+              e=entries[pid]; im=Image.open(dest/e['file']).convert('RGBA')
+              if im.size!=tuple(e['size']): raise SystemExit(f'{pid}: file size does not match manifest')
+              composite.alpha_composite(im,tuple(e['canvas_position']))
+          composite.save(dest/'composite.png',optimize=True)
+          original=Image.open(dest/'original_full_body.png').convert('RGBA')
+          pad,lh=16,28
+          qa=Image.new('RGBA',(canvas[0]*2+pad*3,canvas[1]+lh+pad*2),(242,242,242,255)); d=ImageDraw.Draw(qa)
+          d.text((pad,pad),'Original clean transparent source',fill=(20,20,20,255))
+          d.text((canvas[0]+pad*2,pad),'Seven-part assembly — upper.zip',fill=(20,20,20,255))
+          qa.alpha_composite(original,(pad,pad+lh)); qa.alpha_composite(composite,(canvas[0]+pad*2,pad+lh))
+          qa.convert('RGB').save(dest/'whole_body_comparison.png',optimize=True)
+          board=Image.new('RGB',(900,720),(245,245,245)); bd=ImageDraw.Draw(board)
+          for i,pid in enumerate(['head','torso','right_arm','left_arm','crotch','left_leg','right_leg']):
+              x=(i%4)*225; yy=(i//4)*240; bd.text((x+8,yy+8),pid,fill=(20,20,20))
+              im=Image.open(dest/entries[pid]['file']).convert('RGBA'); im.thumbnail((190,190))
+              tile=Image.new('RGBA',(190,190),(220,220,220,255)); tile.alpha_composite(im,((190-im.width)//2,(190-im.height)//2))
+              board.paste(tile.convert('RGB'),(x+8,yy+32))
+          board.save(dest/'parts_contact_sheet.png',optimize=True)
+          manifest['formal_parts']=[entries[x] for x in ['head','torso','right_arm','left_arm','crotch','left_leg','right_leg']]
+          manifest['upper_body_update']={'source_archive':'uploads/upper.zip','source_branch':'asset-unpack','source_directory':'unpacked/upper','status':'review_only_until_visual_approval'}
+          manifest.setdefault('assembly',{})['status']='reassembled_with_upper_zip_review'
+          manifest['assembly']['file']='composite.png'; manifest['assembly']['comparison']='whole_body_comparison.png'
+          (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\\n',encoding='utf-8')
+          readme=(dest/'README.md').read_text()
+          readme += '\\n\\n## 上半身 upper.zip 更新\\n\\n- torso、right_arm、left_arm 已替換為 upper.zip 的修正版，裁除透明留白並保留 300×573 原畫布座標。\\n- 本次只替換軀幹與左右手臂；頭部、跨部和雙腿保持原樣。\\n- 三件狀態均為 review，請先檢查肩線、胸型與手臂接縫。\\n'
+          (dest/'README.md').write_text(readme,encoding='utf-8')
+          print(json.dumps({pid:{'position':entries[pid]['canvas_position'],'size':entries[pid]['size'],'status':entries[pid]['status']} for pid in sources},ensure_ascii=False,indent=2))
+          PY
       - name: Update only lower-body formal parts from V2
         if: ${{ steps.req.outputs.lower_body_only == 'true' }}
         env:
@@ -114,7 +175,7 @@ jobs:
           print(json.dumps({pid:{'position':entries[pid]['canvas_position'],'size':entries[pid]['size'],'status':entries[pid]['status']} for pid in ['crotch','left_leg','right_leg']},ensure_ascii=False,indent=2))
           PY
       - name: Commit lower-body V2 update
-        if: ${{ steps.req.outputs.lower_body_only == 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only == 'true' || steps.req.outputs.upper_body_only == 'true' }}
         working-directory: target
         shell: bash
         run: |
@@ -125,7 +186,7 @@ jobs:
           git commit -m 'assets: update female_n lower body from V2'
           git push origin HEAD:subfeature/2d-game/character
       - name: Inspect original and part canvas geometry
-        if: ${{ steps.req.outputs.lower_body_only != 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only != 'true' && steps.req.outputs.upper_body_only != 'true' }}
         run: |
           python - <<'PY'
           from PIL import Image
