@@ -85,6 +85,9 @@ jobs:
           # Layer order from back to front: C fill -> A real arm -> B body occlusion.
           # A+C is the key review image: inspect whether C can be merged into the movable A layer.
           ac=Image.alpha_composite(c,a)
+          # Accepted production layer: bake C underneath A into a single transparent A.
+          # Keep A_left_arm_initial.png as the original A source; Git history preserves all prior versions.
+          ac.save(out/"A_left_arm_renew.png")
           checker(ac).save(out/"A_C_combined_preview.png")
           cab=Image.alpha_composite(ac,b)
           checker(cab).save(out/"C_A_B_composite_preview.png")
@@ -102,6 +105,8 @@ jobs:
             "畫布":[300,573],"A像素數":sum(1 for v in mask.getdata() if v>127),
             "B與A重疊像素數":0,"A+B合成像素差異":0,
             "人工紀錄":{"A_to_B":len(manual.get("A_to_B",[])),"B_to_A":len(manual.get("B_to_A",[]))},
+            "正式A圖層":"A_left_arm_renew.png（C在底、原A在上，已烘焙為單一透明圖層）",
+            "舊A保留":"A_left_arm_initial.png；Git歷史亦可還原先前版本",
             "補圖狀態":"胸部遮住的半圓缺口仍未補圖；本次只分配來源中已存在的像素",
             "outputs":[p.name for p in out.iterdir() if p.is_file()]
           }
@@ -126,9 +131,12 @@ jobs:
           ### C 補圖單獨預覽
           ![C 補圖](C_fill_only_preview.png)
 
-          ### A+C｜評估是否合併為單一 A（重要判斷圖）
-          C 在底、A 在上，先檢查補片與手臂接縫是否自然；確認沒有破洞、重影或輪廓突兀後，再決定是否將 A+C 烘焙成單一可活動的 A 圖層。
-          ![A+C 合併評估預覽](A_C_combined_preview.png)
+          ### 新 A｜正式活動圖層（A+C 已合併）
+          已依決定將 C 放在底層、原 A 放在上層，烘焙成單一透明 PNG；後續左臂流程直接使用這張 A，不再把 C 當獨立活動圖層。
+          ![新的 A 左臂圖層](A_left_arm_renew.png)
+
+          ### A+C｜合併前後檢查圖
+          ![A+C 合併結果](A_C_combined_preview.png)
 
           ### C+A+B 圖層合成（由底至頂 C → A → B）
           ![C+A+B 合成結果](C_A_B_composite_preview.png)
@@ -140,7 +148,8 @@ jobs:
           ![左臂所有權遮罩](left_arm_ownership_preview.png)
 
           ## 檔案與工具
-          - [A｜左臂 PNG 原檔](A_left_arm_initial.png)
+          - [新 A｜左臂正式 PNG](A_left_arm_renew.png)
+          - [舊 A｜原始左臂 PNG（保留）](A_left_arm_initial.png)
           - [B｜身體 PNG 原檔](B_body_initial.png)
           - [A+B 合成 PNG 原檔](AB_reassembled_check.png)
           - [機器檢查資料](manifest.json)
