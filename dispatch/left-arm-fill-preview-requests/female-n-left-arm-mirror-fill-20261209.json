@@ -1,0 +1,12 @@
+{
+  "task": "left-arm-inner-mirror-fill-preview",
+  "source_upper_body": "previews/female-n-parts-v1/step-02-upper-lower/versions/v008/female_n_upper_body.png",
+  "donor_right_arm": "previews/female-n-parts-v1/step-03-right-arm/versions/v013/female_n_right_arm.png",
+  "output": "previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-001",
+  "candidates_inward_shift_px": [
+    4,
+    8,
+    12
+  ],
+  "preserve_existing_ab": true
+}
