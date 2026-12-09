@@ -119,6 +119,17 @@ jobs:
           (dest/'README.md').write_text(readme,encoding='utf-8')
           print(json.dumps({pid:{'position':entries[pid]['canvas_position'],'size':entries[pid]['size'],'status':entries[pid]['status']} for pid in sources},ensure_ascii=False,indent=2))
           PY
+      - name: Commit upper-body formal parts to official branch
+        if: ${{ steps.req.outputs.upper_body_only == 'true' }}
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add '${{ steps.req.outputs.destination }}'
+          git commit -m 'assets: update female_n upper body from upper.zip'
+          git push origin HEAD:subfeature/2d-game/character
       - name: Update only lower-body formal parts from V2
         if: ${{ steps.req.outputs.lower_body_only == 'true' }}
         env:
