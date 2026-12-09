@@ -77,11 +77,17 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageChops, ImageDraw
-          import hashlib, json, os
+          import hashlib, json, os, shutil
           root=Path("source")
           dest=Path("target")/os.environ["DESTINATION"]
           parts_dir=dest/"parts"
           parts_dir.mkdir(parents=True,exist_ok=True)
+          legacy_dir=dest/"history"/"intermediates"
+          legacy_dir.mkdir(parents=True,exist_ok=True)
+          for old_name in ("upper_body","lower_body"):
+              old_file=parts_dir/f"{old_name}.png"
+              if old_file.is_file():
+                  shutil.move(str(old_file),str(legacy_dir/f"{old_name}.png"))
           canvas=(300,573)
           def load(rel):
               p=root/rel
@@ -242,7 +248,7 @@ jobs:
             "formal_parts":[entries[x] for x in ("head","torso","right_arm","left_arm","crotch","left_leg","right_leg")],
             "assembly":{"file":"composite.png","status":"assembled_from_seven_existing_parts","layer_order":[x[0] for x in order],"comparison":"whole_body_comparison.png","parts_contact_sheet":"parts_contact_sheet.png","visual_validation":"requires visual review against original source"},
             "history":{"step01_head":v1+"female_n_head.png","step03_right_arm":v3+"female_n_right_arm.png","step03_torso_without_right_arm":v3+"female_n_torso_after_right_arm.png","step04_left_arm_final":"previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/A_left_arm_renew.png"},
-            "legacy_intermediates":{"upper_body":"intermediate only; not a formal rig part","lower_body":"intermediate only; not a formal rig part","lower_body_3parts_composite":"not required"}
+            "legacy_intermediates":{"upper_body":{"file":"history/intermediates/upper_body.png","status":"historical_intermediate_not_a_formal_part"},"lower_body":{"file":"history/intermediates/lower_body.png","status":"historical_intermediate_not_a_formal_part"},"lower_body_3parts_composite":{"file":"lower_body_3parts_composite.png","status":"historical_preview_not_required"}}
           })
           (dest/"manifest.json").write_text(json.dumps(old,ensure_ascii=False,indent=2)+"\n")
           readme=[
@@ -266,7 +272,7 @@ jobs:
           "- 所有部件均以同一張 300 × 573 透明畫布為座標基準。",
           "- PNG 裁除透明留白；manifest.json 記錄每件部件的原畫布位置、尺寸與來源。",
           "- composite.png 依原畫布位置組合七件正式部件。",
-          "- upper_body、lower_body 僅為早期切割中間成果，不列入正式骨架部件。",
+          "- upper_body、lower_body 已移入 history/intermediates/ 保存，不混在正式 parts 資料夾。",
           "- 下半身三件候選的獨立重組圖不再作為 README 必要項目；只保留各部件及其原畫布定位資料。",
           "- 原始全身素材使用 Step 01 v012 已驗證 SHA 的乾淨透明來源，不使用方向偏移的角色參考圖。"
           ]
