@@ -177,6 +177,8 @@ jobs:
           right,_,_=keep_largest_component(right)
           left,left_component_count,left_main_pixels=keep_largest_component(left)
           torso=torso_base.copy()
+          head_full_for_cut=Image.new("RGBA",canvas,(0,0,0,0))
+          head_full_for_cut.alpha_composite(head,head_offset)
           low_layers={}
           for pid in ("crotch","left_leg","right_leg"):
               e=low.get(pid)
@@ -190,9 +192,10 @@ jobs:
           # and the three lower-body parts. Step 03's output is an intermediate full
           # body layer, so it must not be used as the torso source.
           remove=Image.new("L",canvas,0)
-          for layer in (right,left,low_layers["crotch"],low_layers["left_leg"],low_layers["right_leg"]):
+          for layer in (head_full_for_cut,right,left,low_layers["crotch"],low_layers["left_leg"],low_layers["right_leg"]):
               remove=ImageChops.lighter(remove,layer.getchannel("A"))
           torso.putalpha(ImageChops.subtract(torso.getchannel("A"),remove))
+          torso,torso_component_count,torso_main_component_pixels=keep_largest_component(torso)
           entries={
               "head":trim("head",head),
               "torso":trim("torso",torso),
@@ -270,7 +273,7 @@ jobs:
           (dest/"README.md").write_text("\n".join(readme)+"\n",encoding="utf-8")
           diff=ImageChops.difference(composite,original)
           diff_pixels=sum(1 for a in diff.getdata() if a!=(0,0,0,0))
-          print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"left_arm_components_before_cleanup":left_component_count,"left_arm_main_component_pixels":left_main_pixels,"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox(),"pixel_difference_vs_original":diff_pixels},ensure_ascii=False,indent=2))
+          print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"left_arm_components_before_cleanup":left_component_count,"left_arm_main_component_pixels":left_main_pixels,"torso_components_before_cleanup":torso_component_count,"torso_main_component_pixels":torso_main_component_pixels,"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox(),"pixel_difference_vs_original":diff_pixels},ensure_ascii=False,indent=2))
           PY
       - name: Commit completed parts to official branch
         working-directory: target
