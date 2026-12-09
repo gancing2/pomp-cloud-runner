@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Use the correct centered transparent Step 01 foreground crop and exact head placement; migrate all seven finished parts and regenerate side-by-side README comparison."
+}
