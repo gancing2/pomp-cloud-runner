@@ -46,7 +46,7 @@ jobs:
           base=Path("previews/female-n-parts-v1")
           srcp=base/"step-02-upper-lower/versions/v008/female_n_upper_body.png"
           rightp=base/"step-03-right-arm/versions/v013/female_n_right_arm.png"
-          out=base/"step-04-left-arm-drafts/fill-draft-mirror-001"
+          out=base/"step-04-left-arm-drafts/fill-draft-mirror-002"
           if out.exists(): raise SystemExit(f"輸出資料夾已存在，避免覆蓋：{out}")
           for p in (srcp,rightp):
               if not p.is_file(): raise SystemExit(f"找不到來源：{p}")
@@ -67,7 +67,7 @@ jobs:
                   if ((xx//12)+(yy//12))%2:
                       d.rectangle((xx,yy,xx+11,yy+11),fill=(190,190,190,255))
           results=[]
-          for shift in (4,8,12):
+          for shift in (16,24,32):
               # Move mirrored donor pixels inward, toward the chest, on the image-right arm.
               moved=Image.new("RGBA",src.size,(0,0,0,0))
               moved.alpha_composite(donor,(-shift,0))
@@ -93,12 +93,12 @@ jobs:
               results.append({"inward_shift_px":shift,"C_alpha_pixels":sum(1 for v in c.getchannel("A").getdata() if v>0)})
           # Three-up comparison for quick visual approval.
           sheet=Image.new("RGB",(900,573),(248,248,248))
-          for i,shift in enumerate((4,8,12)):
+          for i,shift in enumerate((16,24,32)):
               im=Image.open(out/f"AC_preview_{shift}px.png").convert("RGB").resize((300,573))
               sheet.paste(im,(i*300,0))
-          ImageDraw.Draw(sheet).text((8,8),"AC 4px",fill=(20,20,20))
-          ImageDraw.Draw(sheet).text((308,8),"AC 8px",fill=(20,20,20))
-          ImageDraw.Draw(sheet).text((608,8),"AC 12px",fill=(20,20,20))
+          ImageDraw.Draw(sheet).text((8,8),"AC 16px",fill=(20,20,20))
+          ImageDraw.Draw(sheet).text((308,8),"AC 24px",fill=(20,20,20))
+          ImageDraw.Draw(sheet).text((608,8),"AC 32px",fill=(20,20,20))
           sheet.save(out/"AC_mirror_fill_comparison.png")
           def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
           manifest={
@@ -118,20 +118,20 @@ jobs:
 
           右臂像素水平鏡像後，向左臂靠身體方向分別延伸 4、8、12 px，形成三個 C 候選。請先看三欄比較，再檢查各候選的 C 單獨圖與 A+C 圖。
 
-          ![4、8、12px A+C 候選比較](AC_mirror_fill_comparison.png)
+          ![16、24、32px A+C 候選比較](AC_mirror_fill_comparison.png)
 
           ## 個別預覽
           ### 4px
-          ![A+C 4px](AC_preview_4px.png)
-          ![C 4px](C_only_4px.png)
+          ![A+C 4px](AC_preview_16px.png)
+          ![C 4px](C_only_16px.png)
 
           ### 8px
-          ![A+C 8px](AC_preview_8px.png)
-          ![C 8px](C_only_8px.png)
+          ![A+C 8px](AC_preview_24px.png)
+          ![C 8px](C_only_24px.png)
 
           ### 12px
-          ![A+C 12px](AC_preview_12px.png)
-          ![C 12px](C_only_12px.png)
+          ![A+C 12px](AC_preview_32px.png)
+          ![C 12px](C_only_32px.png)
 
           ## 注意
           這是以鏡像像素延伸內側輪廓的草稿，不代表已精確重建被胸部遮住的原始紋理。A/B 原始檔未修改。C 可能暫時覆蓋 B；確認候選後，正式合併時必須同步從 B 移除相同區域，再驗證 A_final+B。
@@ -146,7 +146,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-001/
+          git add previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-002/
           git commit -m "preview: create mirrored left arm inner fill candidates"
           git fetch origin subfeature/2d-game/character
           git rebase origin/subfeature/2d-game/character
@@ -154,6 +154,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: female-n-left-arm-mirror-fill-preview
-          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-001/
+          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-002/
           if-no-files-found: error
           retention-days: 14
