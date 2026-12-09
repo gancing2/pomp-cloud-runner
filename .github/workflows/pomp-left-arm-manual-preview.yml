@@ -99,14 +99,29 @@ jobs:
 
           **狀態：已由 Runner 依最新儲存遮罩重建；仍需人工檢查，不是正式定稿。**
 
-          - A：左臂像素；B：其餘上半身像素。
-          - 兩層共用 300×573 畫布與原始座標，不重疊。
-          - [A｜左臂預覽](A_left_arm_initial.png)
-          - [B｜身體預覽](B_body_initial.png)
-          - [A+B 合成檢查](AB_reassembled_check.png)
-          - [左臂邊界放大圖](A_left_arm_boundary_zoom.png)
-          - [A/B 總覽](A_B_initial_contact_sheet.png)
-          - [最新所有權遮罩](left_arm_ownership_preview.png)
+          ## 修圖結果（直接顯示）
+          ### A/B 合併總覽
+          ![原圖、A 左臂、B 身體並排比較](A_B_initial_contact_sheet.png)
+
+          ### A｜左臂
+          ![A 左臂透明背景預覽](A_left_arm_initial.png)
+
+          ### B｜扣除左臂後的身體
+          ![B 身體透明背景預覽](B_body_initial.png)
+
+          ### A+B｜合成檢查
+          ![A+B 合成結果](AB_reassembled_check.png)
+
+          ### 左臂切割邊界放大
+          ![左臂邊界放大檢查](A_left_arm_boundary_zoom.png)
+
+          ### 所有權遮罩
+          ![左臂所有權遮罩](left_arm_ownership_preview.png)
+
+          ## 檔案與工具
+          - [A｜左臂 PNG 原檔](A_left_arm_initial.png)
+          - [B｜身體 PNG 原檔](B_body_initial.png)
+          - [A+B 合成 PNG 原檔](AB_reassembled_check.png)
           - [機器檢查資料](manifest.json)
           - [左臂編輯器](https://pomp-cloud-editor.vercel.app/left-arm)
 
