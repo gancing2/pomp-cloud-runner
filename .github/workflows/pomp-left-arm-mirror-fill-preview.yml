@@ -1,0 +1,159 @@
+name: POMP Left Arm Mirror Fill Preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/left-arm-fill-preview-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pomp-left-arm-fill-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
+      - uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Generate mirrored inner-arm fill candidates
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageChops, ImageOps
+          import json, hashlib
+          base=Path("previews/female-n-parts-v1")
+          srcp=base/"step-02-upper-lower/versions/v008/female_n_upper_body.png"
+          rightp=base/"step-03-right-arm/versions/v013/female_n_right_arm.png"
+          out=base/"step-04-left-arm-drafts/fill-draft-mirror-001"
+          if out.exists(): raise SystemExit(f"輸出資料夾已存在，避免覆蓋：{out}")
+          for p in (srcp,rightp):
+              if not p.is_file(): raise SystemExit(f"找不到來源：{p}")
+          src=Image.open(srcp).convert("RGBA")
+          right=Image.open(rightp).convert("RGBA")
+          if src.size!=(300,573) or right.size!=src.size:
+              raise SystemExit("來源尺寸不符，必須都是 300×573。")
+          # Mirror only the right-arm pixels; never flip the body or original left-arm pixels.
+          donor=ImageOps.mirror(right)
+          # Candidate is a narrow inward extension toward the torso (screen-left).
+          # Keep it restricted to the upper-arm/chest junction; this is a review draft,
+          # not a final ownership mask or a claim of anatomically exact reconstruction.
+          out.mkdir(parents=True)
+          checker=Image.new("RGBA",src.size,(235,235,235,255))
+          d=ImageDraw.Draw(checker)
+          for yy in range(0,573,12):
+              for xx in range(0,300,12):
+                  if ((xx//12)+(yy//12))%2:
+                      d.rectangle((xx,yy,xx+11,yy+11),fill=(190,190,190,255))
+          results=[]
+          for shift in (4,8,12):
+              # Move mirrored donor pixels inward, toward the chest, on the image-right arm.
+              moved=Image.new("RGBA",src.size,(0,0,0,0))
+              moved.alpha_composite(donor,(-shift,0))
+              alpha=moved.getchannel("A")
+              # Only the inner upper-arm junction; do not paint the forearm/hand.
+              clip=Image.new("L",src.size,0)
+              cd=ImageDraw.Draw(clip)
+              cd.polygon([(184,224),(235,224),(254,260),(251,315),(218,326),(188,300)],fill=255)
+              alpha=ImageChops.multiply(alpha,clip)
+              c=moved.copy(); c.putalpha(alpha)
+              # Remove pixels already present in A so C is only newly supplied material.
+              original_a=right.getchannel("A")
+              original_a=ImageOps.mirror(original_a)
+              c_alpha=ImageChops.subtract(c.getchannel("A"),original_a)
+              c.putalpha(c_alpha)
+              ac=Image.alpha_composite(src,c)
+              # Preview A+C as a transparent layer over checker, preserving original A.
+              preview=checker.copy(); preview.alpha_composite(ac)
+              cprev=checker.copy(); cprev.alpha_composite(c)
+              c.save(out/f"C_mirror_inner_fill_{shift}px.png")
+              preview.convert("RGB").save(out/f"AC_preview_{shift}px.png")
+              cprev.convert("RGB").save(out/f"C_only_{shift}px.png")
+              results.append({"inward_shift_px":shift,"C_alpha_pixels":sum(1 for v in c.getchannel("A").getdata() if v>0)})
+          # Three-up comparison for quick visual approval.
+          sheet=Image.new("RGB",(900,573),(248,248,248))
+          for i,shift in enumerate((4,8,12)):
+              im=Image.open(out/f"AC_preview_{shift}px.png").convert("RGB").resize((300,573))
+              sheet.paste(im,(i*300,0))
+          ImageDraw.Draw(sheet).text((8,8),"AC 4px",fill=(20,20,20))
+          ImageDraw.Draw(sheet).text((308,8),"AC 8px",fill=(20,20,20))
+          ImageDraw.Draw(sheet).text((608,8),"AC 12px",fill=(20,20,20))
+          sheet.save(out/"AC_mirror_fill_comparison.png")
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          manifest={
+            "狀態":"鏡像填補候選預覽，等待使用者視覺確認；不可直接作為正式素材",
+            "來源上半身":str(srcp),"來源上半身_SHA256":sha(srcp),
+            "來源右臂":str(rightp),"來源右臂_SHA256":sha(rightp),
+            "畫布":[300,573],
+            "方法":"只鏡像右臂像素，向角色身體方向平移 4/8/12px，並限制在上臂與胸側接合候選區；A/B 原檔不修改",
+            "候選":results,
+            "注意":"C 暫時可能覆蓋 B 的胸側像素；正式合併前必須同步更新 B 的所有權，並重新檢查 A_final+B 無損重組。",
+            "outputs":[p.name for p in out.iterdir() if p.is_file()]
+          }
+          (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
+          readme="""# Step 04｜左臂內側鏡像填補候選
+
+          **狀態：僅供視覺確認，不是正式 A。原始 A/B 未修改。**
+
+          右臂像素水平鏡像後，向左臂靠身體方向分別延伸 4、8、12 px，形成三個 C 候選。請先看三欄比較，再檢查各候選的 C 單獨圖與 A+C 圖。
+
+          ![4、8、12px A+C 候選比較](AC_mirror_fill_comparison.png)
+
+          ## 個別預覽
+          ### 4px
+          ![A+C 4px](AC_preview_4px.png)
+          ![C 4px](C_only_4px.png)
+
+          ### 8px
+          ![A+C 8px](AC_preview_8px.png)
+          ![C 8px](C_only_8px.png)
+
+          ### 12px
+          ![A+C 12px](AC_preview_12px.png)
+          ![C 12px](C_only_12px.png)
+
+          ## 注意
+          這是以鏡像像素延伸內側輪廓的草稿，不代表已精確重建被胸部遮住的原始紋理。A/B 原始檔未修改。C 可能暫時覆蓋 B；確認候選後，正式合併時必須同步從 B 移除相同區域，再驗證 A_final+B。
+          """
+          (out/"README.md").write_text(readme)
+          print("LEFT_ARM_MIRROR_FILL_PREVIEW_OK",json.dumps(results,ensure_ascii=False))
+          PY
+      - name: Commit and publish fill candidates
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-001/
+          git commit -m "preview: create mirrored left arm inner fill candidates"
+          git fetch origin subfeature/2d-game/character
+          git rebase origin/subfeature/2d-game/character
+          git push origin HEAD:subfeature/2d-game/character
+      - uses: actions/upload-artifact@v4
+        with:
+          name: female-n-left-arm-mirror-fill-preview
+          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/fill-draft-mirror-001/
+          if-no-files-found: error
+          retention-days: 14
