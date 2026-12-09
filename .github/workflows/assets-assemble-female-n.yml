@@ -1,0 +1,180 @@
+name: Assets — assemble completed female_n character parts
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/asset-assemble-requests/*.json"
+permissions:
+  contents: read
+concurrency:
+  group: female-n-formal-parts
+  cancel-in-progress: false
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+      - name: Validate request
+        id: req
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/asset-assemble-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '.schema_version == 1 and .repository == "gancing2/AI-Game" and .branch == "subfeature/2d-game/character" and .destination == "assets/2d/characters/player/poses/female_n"' "$request_file" >/dev/null
+          echo "destination=$(jq -r '.destination' "$request_file")" >> "$GITHUB_OUTPUT"
+      - name: Check out completed source assets
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: \${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+      - name: Check out official destination
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: \${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
+      - name: Consolidate all seven completed parts
+        env:
+          DESTINATION: \${{ steps.req.outputs.destination }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops, ImageDraw
+          import hashlib, json, os
+          root=Path("source")
+          dest=Path("target")/os.environ["DESTINATION"]
+          parts_dir=dest/"parts"
+          parts_dir.mkdir(parents=True,exist_ok=True)
+          canvas=(300,573)
+          def load(rel):
+              p=root/rel
+              if not p.is_file(): raise SystemExit(f"Missing completed source: {rel}")
+              im=Image.open(p).convert("RGBA")
+              if im.size!=canvas: raise SystemExit(f"{rel}: expected {canvas}, got {im.size}")
+              return im
+          def trim(pid,im,status="completed"):
+              bbox=im.getchannel("A").getbbox()
+              if bbox is None: raise SystemExit(f"{pid}: empty alpha")
+              im.crop(bbox).save(parts_dir/f"{pid}.png",optimize=True)
+              x0,y0,x1,y1=bbox
+              return {"id":pid,"file":f"parts/{pid}.png","canvas_position":[x0,y0],"size":[x1-x0,y1-y0],"source_canvas":list(canvas),"alpha_bbox":list(bbox),"status":status}
+          v1="previews/female-n-parts-v1/step-01-head-torso/versions/v012/"
+          original=load(v1+"female_n_head_torso_assembled.png")
+          sm=json.loads((root/(v1+"manifest.json")).read_text())
+          source_file=root/sm["source"]
+          if not source_file.is_file(): raise SystemExit("Step 01 transparent foreground candidate missing")
+          if hashlib.sha256(source_file.read_bytes()).hexdigest()!=sm["source_sha256"] or hashlib.sha256((root/(v1+"female_n_head_torso_assembled.png")).read_bytes()).hexdigest()!=sm["source_sha256"]:
+              raise SystemExit("Step 01 clean transparent source SHA check failed")
+          original.save(dest/"original_full_body.png",optimize=True)
+          head=load(v1+"female_n_head.png")
+          v3="previews/female-n-parts-v1/step-03-right-arm/versions/v013/"
+          right=load(v3+"female_n_right_arm.png")
+          torso=load(v3+"female_n_torso_after_right_arm.png")
+          left=load("previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/A_left_arm_renew.png")
+          # Remove the completed left-arm alpha from the Step 03 torso (right arm already removed).
+          torso.putalpha(ImageChops.subtract(torso.getchannel("A"),left.getchannel("A")))
+          old=json.loads((dest/"manifest.json").read_text())
+          low={x["id"]:x for x in old.get("formal_parts",[])}
+          low_layers={}
+          for pid in ("crotch","left_leg","right_leg"):
+              e=low.get(pid)
+              if not e: raise SystemExit(f"Missing placement metadata for {pid}")
+              im=Image.open(dest/e["file"]).convert("RGBA")
+              full=Image.new("RGBA",canvas,(0,0,0,0))
+              full.alpha_composite(im,tuple(e["canvas_position"]))
+              low_layers[pid]=full
+          entries={
+              "head":trim("head",head),
+              "torso":trim("torso",torso),
+              "right_arm":trim("right_arm",right),
+              "left_arm":trim("left_arm",left)
+          }
+          for pid in ("crotch","left_leg","right_leg"):
+              e=low[pid]
+              entries[pid]={"id":pid,"file":e["file"],"canvas_position":e["canvas_position"],"size":e["size"],"source_canvas":list(canvas),"alpha_bbox":e.get("alpha_bbox"),"status":e.get("status","review")}
+          order=[("left_leg",low_layers["left_leg"]),("right_leg",low_layers["right_leg"]),("crotch",low_layers["crotch"]),("torso",torso),("right_arm",right),("left_arm",left),("head",head)]
+          composite=Image.new("RGBA",canvas,(0,0,0,0))
+          for _,layer in order: composite.alpha_composite(layer)
+          composite.save(dest/"composite.png",optimize=True)
+          pad,lh=16,28
+          qa=Image.new("RGBA",(canvas[0]*2+pad*3,canvas[1]+lh+pad*2),(242,242,242,255))
+          d=ImageDraw.Draw(qa)
+          d.text((pad,pad),"Original clean transparent source",fill=(20,20,20,255))
+          d.text((canvas[0]+pad*2,pad),"Seven-part assembly",fill=(20,20,20,255))
+          qa.alpha_composite(original,(pad,pad+lh))
+          qa.alpha_composite(composite,(canvas[0]+pad*2,pad+lh))
+          qa.convert("RGB").save(dest/"whole_body_comparison.png",optimize=True)
+          board=Image.new("RGB",(900,720),(245,245,245))
+          bd=ImageDraw.Draw(board)
+          for i,pid in enumerate(("head","torso","right_arm","left_arm","crotch","left_leg","right_leg")):
+              x=(i%4)*225;y=(i//4)*240
+              bd.text((x+8,y+8),pid,fill=(20,20,20))
+              im=Image.open(dest/entries[pid]["file"]).convert("RGBA")
+              im.thumbnail((190,190))
+              tile=Image.new("RGBA",(190,190),(220,220,220,255))
+              tile.alpha_composite(im,((190-im.width)//2,(190-im.height)//2))
+              board.paste(tile.convert("RGB"),(x+8,y+32))
+          board.save(dest/"parts_contact_sheet.png",optimize=True)
+          old.update({
+            "schema_version":4,"character":"female_n","pose":"neutral","canvas":list(canvas),
+            "source":{"original_full_body":"original_full_body.png","source_path":v1+"female_n_head_torso_assembled.png","source_manifest_path":v1+"manifest.json","source_sha256":sm["source_sha256"],"description":"Clean transparent centered foreground source used by Step 01 to split head from the rest of the body."},
+            "formal_parts":[entries[x] for x in ("head","torso","right_arm","left_arm","crotch","left_leg","right_leg")],
+            "assembly":{"file":"composite.png","status":"assembled_from_seven_existing_parts","layer_order":[x[0] for x in order],"comparison":"whole_body_comparison.png","parts_contact_sheet":"parts_contact_sheet.png","visual_validation":"requires visual review against original source"},
+            "history":{"step01_head":v1+"female_n_head.png","step03_right_arm":v3+"female_n_right_arm.png","step03_torso_without_right_arm":v3+"female_n_torso_after_right_arm.png","step04_left_arm_final":"previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/A_left_arm_renew.png"},
+            "legacy_intermediates":{"upper_body":"intermediate only; not a formal rig part","lower_body":"intermediate only; not a formal rig part","lower_body_3parts_composite":"not required"}
+          })
+          (dest/"manifest.json").write_text(json.dumps(old,ensure_ascii=False,indent=2)+"\n")
+          readme=[
+          "# Female N — 正式角色部件","",
+          "> 中立姿勢｜原始畫布 **300 × 573 px**。本資料夾集中保存已完成部件的實體 PNG；裁切圖只保留非透明像素，原畫布 x/y 位置記錄於 manifest.json。","",
+          "## 原始全身素材與七件完整組合","",
+          "| 原始全身素材（乾淨去背） | 七個正式部件組合圖 |","|---|---|",
+          "| ![](./original_full_body.png) | ![](./composite.png) |","",
+          "[開啟同尺寸左右比對圖](./whole_body_comparison.png)","",
+          "## 七個正式部件","",
+          "![七個正式部件縮圖總覽](./parts_contact_sheet.png)","",
+          "| 部件 | 正式來源 | 圖片 |","|---|---|---|",
+          "| 頭部 head | Step 01 v012 | ![](./parts/head.png) |",
+          "| 軀幹 torso | Step 03 v013 移除右臂，再扣除 Step 04 左臂 | ![](./parts/torso.png) |",
+          "| 右臂 right_arm | Step 03 v013 | ![](./parts/right_arm.png) |",
+          "| 左臂 left_arm | Step 04 A_left_arm_renew（C 已合併） | ![](./parts/left_arm.png) |",
+          "| 跨部 crotch | 已完成的下半身拆分成果 | ![](./parts/crotch.png) |",
+          "| 左腿 left_leg | 已完成的下半身拆分成果 | ![](./parts/left_leg.png) |",
+          "| 右腿 right_leg | 已完成的下半身拆分成果 | ![](./parts/right_leg.png) |","",
+          "## 定位與組合規則","",
+          "- 所有部件均以同一張 300 × 573 透明畫布為座標基準。",
+          "- PNG 裁除透明留白；manifest.json 記錄每件部件的原畫布位置、尺寸與來源。",
+          "- composite.png 依原畫布位置組合七件正式部件。",
+          "- upper_body、lower_body 僅為早期切割中間成果，不列入正式骨架部件。",
+          "- 下半身三件候選的獨立重組圖不再作為 README 必要項目；只保留各部件及其原畫布定位資料。",
+          "- 原始全身素材使用 Step 01 v012 已驗證 SHA 的乾淨透明來源，不使用方向偏移的角色參考圖。"
+          ]
+          (dest/"README.md").write_text("\n".join(readme)+"\n",encoding="utf-8")
+          print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox()},ensure_ascii=False,indent=2))
+          PY
+      - name: Commit completed parts to official branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "\${{ steps.req.outputs.destination }}"
+          git commit -m "assets: consolidate completed female_n character parts"
+          git push origin HEAD:subfeature/2d-game/character
