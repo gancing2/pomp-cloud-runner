@@ -51,6 +51,10 @@ jobs:
           for p in (srcp,maskp):
               if not p.is_file(): raise SystemExit(f"找不到必要檔案：{p}")
           src=Image.open(srcp).convert("RGBA")
+          cp=out/"C_right_arm_mirror_manual.png"
+          if not cp.is_file(): raise SystemExit(f"找不到已儲存的 C 補圖：{cp}")
+          c=Image.open(cp).convert("RGBA")
+          if c.size!=src.size: raise SystemExit("C 補圖尺寸錯誤：必須是 300×573。")
           mask=Image.open(maskp).convert("L")
           if src.size!=(300,573) or mask.size!=src.size:
               raise SystemExit("尺寸錯誤：來源與所有權遮罩必須是 300×573。")
@@ -78,6 +82,11 @@ jobs:
           merged.save(out/"AB_reassembled_check.png")
           zoom.save(out/"A_left_arm_boundary_zoom.png")
           checker(mask.convert("RGBA")).save(out/"left_arm_ownership_preview.png")
+          # Layer order from back to front: C fill -> A real arm -> B body occlusion.
+          cab=Image.alpha_composite(c,a)
+          cab=Image.alpha_composite(cab,b)
+          checker(cab).save(out/"C_A_B_composite_preview.png")
+          checker(c).save(out/"C_fill_only_preview.png")
           sheet=Image.new("RGB",(3*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
           for i,(label,im) in enumerate([("原始上半身",src),("A｜左臂",a),("B｜身體（已扣除左臂）",b)]):
               x=i*320+10; d.text((x,8),label,fill=(20,20,20)); sheet.paste(checker(im),(x,36))
@@ -111,6 +120,12 @@ jobs:
 
           ### A+B｜合成檢查
           ![A+B 合成結果](AB_reassembled_check.png)
+
+          ### C 補圖單獨預覽
+          ![C 補圖](C_fill_only_preview.png)
+
+          ### C+A+B 圖層合成（由底至頂 C → A → B）
+          ![C+A+B 合成結果](C_A_B_composite_preview.png)
 
           ### 左臂切割邊界放大
           ![左臂邊界放大檢查](A_left_arm_boundary_zoom.png)
