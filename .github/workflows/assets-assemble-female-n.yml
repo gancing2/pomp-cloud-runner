@@ -138,12 +138,45 @@ jobs:
           head_offset=locate_exact(head,original)
           v3="previews/female-n-parts-v1/step-03-right-arm/versions/v013/"
           right=load(v3+"female_n_right_arm.png")
-          torso=load(v3+"female_n_torso_after_right_arm.png")
           left=load("previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/A_left_arm_renew.png")
-          # Remove the completed left-arm alpha from the Step 03 torso (right arm already removed).
-          torso.putalpha(ImageChops.subtract(torso.getchannel("A"),left.getchannel("A")))
+          torso_base=load(v1+"female_n_torso.png")
           old=json.loads((dest/"manifest.json").read_text())
           low={x["id"]:x for x in old.get("formal_parts",[])}
+          from collections import deque
+          def keep_largest_component(im):
+              alpha=im.getchannel("A")
+              w,h=im.size
+              seen=bytearray(w*h)
+              components=[]
+              ap=alpha.load()
+              for yy in range(h):
+                  for xx in range(w):
+                      idx=yy*w+xx
+                      if seen[idx] or ap[xx,yy]==0: continue
+                      seen[idx]=1
+                      q=deque([(xx,yy)])
+                      comp=[]
+                      while q:
+                          x,y=q.popleft(); comp.append((x,y))
+                          for dy in (-1,0,1):
+                              for dx in (-1,0,1):
+                                  if dx==0 and dy==0: continue
+                                  nx,ny=x+dx,y+dy
+                                  if 0<=nx<w and 0<=ny<h:
+                                      ni=ny*w+nx
+                                      if not seen[ni] and ap[nx,ny]>0:
+                                          seen[ni]=1; q.append((nx,ny))
+                      components.append(comp)
+              if not components: raise SystemExit("Part has no connected alpha component")
+              main=max(components,key=len)
+              mask=Image.new("L",(w,h),0); mp=mask.load()
+              for x,y in main: mp[x,y]=255
+              cleaned=im.copy()
+              cleaned.putalpha(ImageChops.multiply(alpha,mask))
+              return cleaned,len(components),len(main)
+          right,_,_=keep_largest_component(right)
+          left,left_component_count,left_main_pixels=keep_largest_component(left)
+          torso=torso_base.copy()
           low_layers={}
           for pid in ("crotch","left_leg","right_leg"):
               e=low.get(pid)
@@ -151,7 +184,15 @@ jobs:
               im=Image.open(dest/e["file"]).convert("RGBA")
               full=Image.new("RGBA",canvas,(0,0,0,0))
               full.alpha_composite(im,tuple(e["canvas_position"]))
+              full,_,_=keep_largest_component(full)
               low_layers[pid]=full
+          # The actual torso is Step 01's head-removed body, minus both finished arms
+          # and the three lower-body parts. Step 03's output is an intermediate full
+          # body layer, so it must not be used as the torso source.
+          remove=Image.new("L",canvas,0)
+          for layer in (right,left,low_layers["crotch"],low_layers["left_leg"],low_layers["right_leg"]):
+              remove=ImageChops.lighter(remove,layer.getchannel("A"))
+          torso.putalpha(ImageChops.subtract(torso.getchannel("A"),remove))
           entries={
               "head":trim("head",head),
               "torso":trim("torso",torso),
@@ -162,8 +203,7 @@ jobs:
           # to the transparent-margin trim offset to preserve exact original placement.
           entries["head"]["canvas_position"]=[head_offset[0]+entries["head"]["canvas_position"][0],head_offset[1]+entries["head"]["canvas_position"][1]]
           for pid in ("crotch","left_leg","right_leg"):
-              e=low[pid]
-              entries[pid]={"id":pid,"file":e["file"],"canvas_position":e["canvas_position"],"size":e["size"],"source_canvas":list(canvas),"alpha_bbox":e.get("alpha_bbox"),"status":e.get("status","review")}
+              entries[pid]=trim(pid,low_layers[pid],low[pid].get("status","review"))
           def place_trimmed(pid):
               e=entries[pid]
               im=Image.open(dest/e["file"]).convert("RGBA")
@@ -228,7 +268,9 @@ jobs:
           "- 原始全身素材使用 Step 01 v012 已驗證 SHA 的乾淨透明來源，不使用方向偏移的角色參考圖。"
           ]
           (dest/"README.md").write_text("\n".join(readme)+"\n",encoding="utf-8")
-          print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox()},ensure_ascii=False,indent=2))
+          diff=ImageChops.difference(composite,original)
+          diff_pixels=sum(1 for a in diff.getdata() if a!=(0,0,0,0))
+          print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"left_arm_components_before_cleanup":left_component_count,"left_arm_main_component_pixels":left_main_pixels,"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox(),"pixel_difference_vs_original":diff_pixels},ensure_ascii=False,indent=2))
           PY
       - name: Commit completed parts to official branch
         working-directory: target
