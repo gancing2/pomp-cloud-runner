@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Inspect exact alpha bounds and canvas geometry of the verified Step 01 clean transparent source and the completed part outputs before assembling."
+}
