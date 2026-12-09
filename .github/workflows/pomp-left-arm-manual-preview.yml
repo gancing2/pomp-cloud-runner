@@ -1,0 +1,137 @@
+name: POMP Left Arm Manual Brush Preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/left-arm-preview-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pomp-left-arm-manual-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: Runner
+      - uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Rebuild A-B and previews from latest saved ownership mask
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageChops
+          import json, hashlib
+          base=Path("previews/female-n-parts-v1")
+          out=base/"step-04-left-arm-drafts/manual-brush-001"
+          srcp=base/"step-02-upper-lower/versions/v008/female_n_upper_body.png"
+          maskp=out/"left_arm_ownership.png"
+          manualp=out/"manual_transfers.json"
+          for p in (srcp,maskp):
+              if not p.is_file(): raise SystemExit(f"找不到必要檔案：{p}")
+          src=Image.open(srcp).convert("RGBA")
+          mask=Image.open(maskp).convert("L")
+          if src.size!=(300,573) or mask.size!=src.size:
+              raise SystemExit("尺寸錯誤：來源與所有權遮罩必須是 300×573。")
+          alpha=src.getchannel("A")
+          ownership=ImageChops.multiply(mask,alpha)
+          a=src.copy(); a.putalpha(ownership)
+          inverse=Image.eval(mask,lambda v:255-v)
+          b=src.copy(); b.putalpha(ImageChops.multiply(inverse,alpha))
+          merged=Image.alpha_composite(Image.new("RGBA",src.size,(0,0,0,0)),a)
+          merged=Image.alpha_composite(merged,b)
+          if ImageChops.difference(merged,src).getbbox() is not None:
+              raise SystemExit("A+B 合成與來源不一致，停止發布。")
+          def checker(im):
+              bg=Image.new("RGBA",im.size,(235,235,235,255)); d=ImageDraw.Draw(bg)
+              for yy in range(0,im.height,12):
+                  for xx in range(0,im.width,12):
+                      if ((xx//12)+(yy//12))%2:d.rectangle((xx,yy,xx+11,yy+11),fill=(190,190,190,255))
+              bg.alpha_composite(im); return bg.convert("RGB")
+          box=mask.getbbox()
+          if box is None: raise SystemExit("左臂遮罩為空，停止發布。")
+          pad=10; crop=(max(0,box[0]-pad),max(0,box[1]-pad),min(300,box[2]+pad),min(573,box[3]+pad))
+          zoom=checker(a.crop(crop)).resize(((crop[2]-crop[0])*4,(crop[3]-crop[1])*4),Image.Resampling.NEAREST)
+          a.save(out/"A_left_arm_initial.png")
+          b.save(out/"B_body_initial.png")
+          merged.save(out/"AB_reassembled_check.png")
+          zoom.save(out/"A_left_arm_boundary_zoom.png")
+          checker(mask.convert("RGBA")).save(out/"left_arm_ownership_preview.png")
+          sheet=Image.new("RGB",(3*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
+          for i,(label,im) in enumerate([("原始上半身",src),("A｜左臂",a),("B｜身體（已扣除左臂）",b)]):
+              x=i*320+10; d.text((x,8),label,fill=(20,20,20)); sheet.paste(checker(im),(x,36))
+          sheet.save(out/"A_B_initial_contact_sheet.png")
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          manual=json.loads(manualp.read_text()) if manualp.exists() else {"A_to_B":[],"B_to_A":[]}
+          manifest={
+            "狀態":"已依最新人工圖章遮罩重建預覽；仍待視覺確認",
+            "來源上半身":str(srcp),"來源上半身_SHA256":sha(srcp),
+            "所有權遮罩":str(maskp),"所有權遮罩_SHA256":sha(maskp),
+            "畫布":[300,573],"A像素數":sum(1 for v in mask.getdata() if v>127),
+            "B與A重疊像素數":0,"A+B合成像素差異":0,
+            "人工紀錄":{"A_to_B":len(manual.get("A_to_B",[])),"B_to_A":len(manual.get("B_to_A",[]))},
+            "補圖狀態":"胸部遮住的半圓缺口仍未補圖；本次只分配來源中已存在的像素",
+            "outputs":[p.name for p in out.iterdir() if p.is_file()]
+          }
+          (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
+          readme="""# Step 04｜左臂 A/B 人工微調預覽
+
+          **狀態：已由 Runner 依最新儲存遮罩重建；仍需人工檢查，不是正式定稿。**
+
+          - A：左臂像素；B：其餘上半身像素。
+          - 兩層共用 300×573 畫布與原始座標，不重疊。
+          - [A｜左臂預覽](A_left_arm_initial.png)
+          - [B｜身體預覽](B_body_initial.png)
+          - [A+B 合成檢查](AB_reassembled_check.png)
+          - [左臂邊界放大圖](A_left_arm_boundary_zoom.png)
+          - [A/B 總覽](A_B_initial_contact_sheet.png)
+          - [最新所有權遮罩](left_arm_ownership_preview.png)
+          - [機器檢查資料](manifest.json)
+          - [左臂編輯器](https://pomp-cloud-editor.vercel.app/left-arm)
+
+          ## 檢查限制
+          A+B 必須與 Step 02 原圖完全一致。胸部遮住的半圓缺口仍不存在於來源像素中，必須另行補圖；本流程不會假造該區域。
+          """
+          (out/"README.md").write_text(readme)
+          print(f"LEFT_ARM_MANUAL_PREVIEW_OK A_pixels={manifest['A像素數']} bbox={box}")
+          PY
+      - name: Commit and publish regenerated previews
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/
+          git diff --cached --quiet && { echo "No preview changes to publish"; exit 0; }
+          git commit -m "preview: rebuild left arm A-B after manual brush save"
+          git fetch origin subfeature/2d-game/character
+          git rebase origin/subfeature/2d-game/character
+          git push origin HEAD:subfeature/2d-game/character
+      - uses: actions/upload-artifact@v4
+        with:
+          name: female-n-left-arm-manual-preview
+          path: AI-Game/previews/female-n-parts-v1/step-04-left-arm-drafts/manual-brush-001/
+          if-no-files-found: error
+          retention-days: 14
