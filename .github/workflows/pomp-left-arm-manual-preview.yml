@@ -83,8 +83,10 @@ jobs:
           zoom.save(out/"A_left_arm_boundary_zoom.png")
           checker(mask.convert("RGBA")).save(out/"left_arm_ownership_preview.png")
           # Layer order from back to front: C fill -> A real arm -> B body occlusion.
-          cab=Image.alpha_composite(c,a)
-          cab=Image.alpha_composite(cab,b)
+          # A+C is the key review image: inspect whether C can be merged into the movable A layer.
+          ac=Image.alpha_composite(c,a)
+          checker(ac).save(out/"A_C_combined_preview.png")
+          cab=Image.alpha_composite(ac,b)
           checker(cab).save(out/"C_A_B_composite_preview.png")
           checker(c).save(out/"C_fill_only_preview.png")
           sheet=Image.new("RGB",(3*320,629),(248,248,248)); d=ImageDraw.Draw(sheet)
@@ -123,6 +125,10 @@ jobs:
 
           ### C 補圖單獨預覽
           ![C 補圖](C_fill_only_preview.png)
+
+          ### A+C｜評估是否合併為單一 A（重要判斷圖）
+          C 在底、A 在上，先檢查補片與手臂接縫是否自然；確認沒有破洞、重影或輪廓突兀後，再決定是否將 A+C 烘焙成單一可活動的 A 圖層。
+          ![A+C 合併評估預覽](A_C_combined_preview.png)
 
           ### C+A+B 圖層合成（由底至頂 C → A → B）
           ![C+A+B 合成結果](C_A_B_composite_preview.png)
