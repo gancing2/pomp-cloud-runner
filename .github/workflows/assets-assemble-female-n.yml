@@ -96,14 +96,46 @@ jobs:
               x0,y0,x1,y1=bbox
               return {"id":pid,"file":f"parts/{pid}.png","canvas_position":[x0,y0],"size":[x1-x0,y1-y0],"source_canvas":list(canvas),"alpha_bbox":list(bbox),"status":status}
           v1="previews/female-n-parts-v1/step-01-head-torso/versions/v012/"
-          original=load(v1+"female_n_head_torso_assembled.png")
           sm=json.loads((root/(v1+"manifest.json")).read_text())
           source_file=root/sm["source"]
           if not source_file.is_file(): raise SystemExit("Step 01 transparent foreground candidate missing")
           if hashlib.sha256(source_file.read_bytes()).hexdigest()!=sm["source_sha256"] or hashlib.sha256((root/(v1+"female_n_head_torso_assembled.png")).read_bytes()).hexdigest()!=sm["source_sha256"]:
               raise SystemExit("Step 01 clean transparent source SHA check failed")
+          source_full=Image.open(source_file).convert("RGBA")
+          if source_full.size!=(360,584): raise SystemExit(f"Step 01 clean source size mismatch: {source_full.size}")
+          # The alpha bounds are (32,9)-(328,578). Keep 2px transparent padding on every side
+          # to reproduce the 300x573 coordinate canvas used by Steps 02-04.
+          original=source_full.crop((30,7,330,580))
+          if original.size!=canvas or original.getchannel("A").getbbox()!=(2,2,298,571):
+              raise SystemExit(f"Clean source canonical crop failed: size={original.size}, alpha={original.getchannel('A').getbbox()}")
           original.save(dest/"original_full_body.png",optimize=True)
-          head=load(v1+"female_n_head.png")
+          head=Image.open(root/(v1+"female_n_head.png")).convert("RGBA")
+          # Step 01 head is a trimmed 187x202 PNG. Recover its exact location on
+          # the canonical 300x573 canvas by matching its nontransparent pixels
+          # to the clean full-body source, rather than guessing an offset.
+          def locate_exact(part,base):
+              pw,ph=part.size
+              pa=part.getchannel("A")
+              samples=[]
+              for yy in range(0,ph,max(1,ph//12)):
+                  for xx in range(0,pw,max(1,pw//12)):
+                      if pa.getpixel((xx,yy))>0:
+                          samples.append((xx,yy,part.getpixel((xx,yy))))
+              if len(samples)<20: raise SystemExit("Not enough opaque head samples to locate the crop")
+              candidates=[]
+              for oy in range(base.height-ph+1):
+                  for ox in range(base.width-pw+1):
+                      if all(base.getpixel((ox+x,oy+y))==rgba for x,y,rgba in samples):
+                          region=base.crop((ox,oy,ox+pw,oy+ph))
+                          diff=ImageChops.difference(region,part)
+                          masked=[]
+                          for channel in range(4):
+                              masked.append(ImageChops.multiply(diff.getchannel(channel),pa))
+                          if all(ch.getbbox() is None for ch in masked):
+                              candidates.append((ox,oy))
+              if len(candidates)!=1: raise SystemExit(f"Head placement match must be unique; found {candidates[:10]} (count={len(candidates)})")
+              return candidates[0]
+          head_offset=locate_exact(head,original)
           v3="previews/female-n-parts-v1/step-03-right-arm/versions/v013/"
           right=load(v3+"female_n_right_arm.png")
           torso=load(v3+"female_n_torso_after_right_arm.png")
@@ -126,10 +158,19 @@ jobs:
               "right_arm":trim("right_arm",right),
               "left_arm":trim("left_arm",left)
           }
+          # The head PNG is cropped independently; add its recovered source offset
+          # to the transparent-margin trim offset to preserve exact original placement.
+          entries["head"]["canvas_position"]=[head_offset[0]+entries["head"]["canvas_position"][0],head_offset[1]+entries["head"]["canvas_position"][1]]
           for pid in ("crotch","left_leg","right_leg"):
               e=low[pid]
               entries[pid]={"id":pid,"file":e["file"],"canvas_position":e["canvas_position"],"size":e["size"],"source_canvas":list(canvas),"alpha_bbox":e.get("alpha_bbox"),"status":e.get("status","review")}
-          order=[("left_leg",low_layers["left_leg"]),("right_leg",low_layers["right_leg"]),("crotch",low_layers["crotch"]),("torso",torso),("right_arm",right),("left_arm",left),("head",head)]
+          def place_trimmed(pid):
+              e=entries[pid]
+              im=Image.open(dest/e["file"]).convert("RGBA")
+              layer=Image.new("RGBA",canvas,(0,0,0,0))
+              layer.alpha_composite(im,tuple(e["canvas_position"]))
+              return layer
+          order=[("left_leg",low_layers["left_leg"]),("right_leg",low_layers["right_leg"]),("crotch",low_layers["crotch"]),("torso",place_trimmed("torso")),("right_arm",place_trimmed("right_arm")),("left_arm",place_trimmed("left_arm")),("head",place_trimmed("head"))]
           composite=Image.new("RGBA",canvas,(0,0,0,0))
           for _,layer in order: composite.alpha_composite(layer)
           composite.save(dest/"composite.png",optimize=True)
