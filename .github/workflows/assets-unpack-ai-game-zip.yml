@@ -39,7 +39,7 @@ jobs:
             .repository == "gancing2/AI-Game" and
             .source_branch == "asset-inbox" and
             .target_branch == "asset-unpack" and
-            .archive == "lower_body_3partsV2.zip"
+            (.archive == "lower_body_3partsV2.zip" or .archive == "upper.zip")
           ' "$request_file" >/dev/null
           echo "archive=$(jq -r '.archive' "$request_file")" >> "$GITHUB_OUTPUT"
           echo "output_dir=$(basename "$(jq -r '.archive' "$request_file")" .zip)" >> "$GITHUB_OUTPUT"
@@ -134,6 +134,7 @@ jobs:
           PY
 
       - name: Build transparent-layer QA preview and overlap report
+        if: ${{ steps.request.outputs.archive == 'lower_body_3partsV2.zip' }}
         env:
           OUTPUT_DIR: ${{ steps.request.outputs.output_dir }}
         run: |
@@ -205,6 +206,49 @@ jobs:
           print(json.dumps(report, ensure_ascii=False, indent=2))
           PY
 
+      - name: Build upper-body image contact sheet
+        if: ${{ steps.request.outputs.archive == 'upper.zip' }}
+        env:
+          OUTPUT_DIR: ${{ steps.request.outputs.output_dir }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import json, os
+          folder = Path('target/unpacked') / os.environ['OUTPUT_DIR']
+          images = []
+          for p in sorted(folder.rglob('*')):
+              if p.is_file() and p.suffix.lower() in ('.png', '.webp', '.jpg', '.jpeg'):
+                  try:
+                      im = Image.open(p).convert('RGBA')
+                      bbox = im.getchannel('A').getbbox()
+                      images.append((p.relative_to(folder).as_posix(), im, bbox))
+                  except Exception as exc:
+                      print(f'Skipping unreadable image {p}: {exc}')
+          if not images: raise SystemExit('upper.zip contains no readable images')
+          cell_w, cell_h, label_h, cols = 300, 573, 44, 3
+          rows = (len(images) + cols - 1) // cols
+          sheet = Image.new('RGB', (cols*cell_w, rows*(cell_h+label_h)), (238,238,238))
+          draw = ImageDraw.Draw(sheet)
+          report = {'archive':'upper.zip','images':[]}
+          for i, (name, im, bbox) in enumerate(images):
+              x, y = (i%cols)*cell_w, (i//cols)*(cell_h+label_h)
+              draw.text((x+8,y+8), name[:42], fill=(10,10,10))
+              bg = Image.new('RGBA',(cell_w,cell_h),(245,245,245,255))
+              d = ImageDraw.Draw(bg)
+              for yy in range(0,cell_h,12):
+                  for xx in range(0,cell_w,12):
+                      if (xx//12+yy//12)%2: d.rectangle((xx,yy,xx+11,yy+11),fill=(220,220,220,255))
+              preview=im.copy(); preview.thumbnail((cell_w-12,cell_h-12))
+              bg.alpha_composite(preview,((cell_w-preview.width)//2,(cell_h-preview.height)//2))
+              sheet.paste(bg.convert('RGB'),(x,y+label_h))
+              report['images'].append({'file':name,'size':list(im.size),'alpha_bbox':list(bbox) if bbox else None})
+          sheet.save(folder/'upper_contact_sheet.png')
+          (folder/'upper_image_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+
       - name: Commit extraction to asset-unpack
         working-directory: target
         shell: bash
@@ -216,6 +260,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No extraction changes to publish."
           else
-            git commit -m "assets: unpack lower_body_3parts.zip"
+            git commit -m "assets: unpack ${{ steps.request.outputs.archive }}"
             git push origin HEAD:asset-unpack
           fi
