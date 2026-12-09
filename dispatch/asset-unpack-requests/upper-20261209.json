@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "source_branch": "asset-inbox",
+  "target_branch": "asset-unpack",
+  "archive": "upper.zip"
+}
