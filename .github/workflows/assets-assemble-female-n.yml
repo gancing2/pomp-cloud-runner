@@ -175,7 +175,7 @@ jobs:
           print(json.dumps({pid:{'position':entries[pid]['canvas_position'],'size':entries[pid]['size'],'status':entries[pid]['status']} for pid in ['crotch','left_leg','right_leg']},ensure_ascii=False,indent=2))
           PY
       - name: Commit lower-body V2 update
-        if: ${{ steps.req.outputs.lower_body_only == 'true' || steps.req.outputs.upper_body_only == 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only == 'true' }}
         working-directory: target
         shell: bash
         run: |
@@ -208,7 +208,7 @@ jobs:
             print(f, "size=",im.size,"alpha_bbox=",im.getchannel("A").getbbox())
           PY
       - name: Consolidate all seven completed parts
-        if: ${{ steps.req.outputs.lower_body_only != 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only != 'true' && steps.req.outputs.upper_body_only != 'true' }}
         env:
           DESTINATION: ${{ steps.req.outputs.destination }}
         run: |
@@ -421,7 +421,7 @@ jobs:
           print(json.dumps({"source_sha256":sm["source_sha256"],"original_dimensions":original.size,"original_alpha_bbox":original.getchannel("A").getbbox(),"left_arm_components_before_cleanup":left_component_count,"left_arm_main_component_pixels":left_main_pixels,"torso_components_before_cleanup":torso_component_count,"torso_main_component_pixels":torso_main_component_pixels,"parts":{k:{"size":entries[k]["size"],"position":entries[k]["canvas_position"],"status":entries[k]["status"]} for k in entries},"composite_alpha_bbox":composite.getchannel("A").getbbox(),"pixel_difference_vs_original":diff_pixels},ensure_ascii=False,indent=2))
           PY
       - name: Commit completed parts to official branch
-        if: ${{ steps.req.outputs.lower_body_only != 'true' }}
+        if: ${{ steps.req.outputs.lower_body_only != 'true' && steps.req.outputs.upper_body_only != 'true' }}
         working-directory: target
         shell: bash
         run: |
