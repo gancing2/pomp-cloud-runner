@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "branch": "subfeature/2d-game/character",
+  "destination": "assets/2d/characters/player/poses/female_n",
+  "purpose": "Correct torso source and connected-component cleanup, then rebuild all seven part files and side-by-side full-body README comparison."
+}
