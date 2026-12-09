@@ -35,7 +35,7 @@ jobs:
         with:
           repository: gancing2/AI-Game
           ref: subfeature/2d-game/character
-          token: \${{ secrets.AI_GAME_TOKEN }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
           path: source
           persist-credentials: false
       - name: Check out official destination
@@ -43,14 +43,14 @@ jobs:
         with:
           repository: gancing2/AI-Game
           ref: subfeature/2d-game/character
-          token: \${{ secrets.AI_GAME_TOKEN }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
           path: target
           persist-credentials: true
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check Pillow
       - name: Consolidate all seven completed parts
         env:
-          DESTINATION: \${{ steps.req.outputs.destination }}
+          DESTINATION: ${{ steps.req.outputs.destination }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -175,6 +175,6 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "\${{ steps.req.outputs.destination }}"
+          git add "${{ steps.req.outputs.destination }}"
           git commit -m "assets: consolidate completed female_n character parts"
           git push origin HEAD:subfeature/2d-game/character
