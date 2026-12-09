@@ -1,0 +1,168 @@
+name: Assets — Migrate and trim female_n lower-body parts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/asset-migrate-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: female-n-asset-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Validate request
+        id: req
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/asset-migrate-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '.schema_version == 1 and .repository == "gancing2/AI-Game" and .source_branch == "asset-unpack" and .target_branch == "subfeature/2d-game/character" and .source_folder == "unpacked/lower_body_3parts" and .destination_folder == "assets/2d/characters/player/poses/female_n"' "$request_file" >/dev/null
+          echo "source_folder=$(jq -r '.source_folder' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "destination_folder=$(jq -r '.destination_folder' "$request_file")" >> "$GITHUB_OUTPUT"
+
+      - name: Check out extracted source images
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-unpack
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out official character branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: subfeature/2d-game/character
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
+
+      - name: Crop transparent margins, migrate PNGs, and rebuild comparison
+        env:
+          SOURCE_FOLDER: ${{ steps.req.outputs.source_folder }}
+          DESTINATION_FOLDER: ${{ steps.req.outputs.destination_folder }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import json, os, shutil
+
+          source = Path("source") / os.environ["SOURCE_FOLDER"]
+          dest = Path("target") / os.environ["DESTINATION_FOLDER"]
+          parts_dir = dest / "parts"
+          parts_dir.mkdir(parents=True, exist_ok=True)
+
+          canvas = (300, 573)
+          names = {
+              "crotch": "crotch_full.png",
+              "left_leg": "leg_left_full.png",
+              "right_leg": "leg_right_full.png",
+          }
+          parts = {}
+          layers = []
+          for part_id, filename in names.items():
+              im = Image.open(source / filename).convert("RGBA")
+              if im.size != canvas:
+                  raise SystemExit(f"{filename}: expected {canvas}, got {im.size}")
+              bbox = im.getchannel("A").getbbox()
+              if bbox is None:
+                  raise SystemExit(f"{filename}: empty alpha channel")
+              cropped = im.crop(bbox)
+              out = parts_dir / f"{part_id}.png"
+              cropped.save(out, optimize=True)
+              x0, y0, x1, y1 = bbox
+              parts[part_id] = {
+                  "file": f"parts/{part_id}.png",
+                  "canvas_position": [x0, y0],
+                  "size": [x1-x0, y1-y0],
+                  "source_canvas": list(canvas),
+                  "alpha_bbox": list(bbox),
+                  "status": "review"
+              }
+              layer = Image.new("RGBA", canvas, (0,0,0,0))
+              layer.alpha_composite(cropped, (x0,y0))
+              layers.append((part_id, layer))
+
+          composite = Image.new("RGBA", canvas, (0,0,0,0))
+          # Draw order is explicit and recorded; this remains a review composite.
+          for _, layer in layers:
+              composite.alpha_composite(layer)
+          composite.save(dest / "lower_body_3parts_composite.png", optimize=True)
+
+          original_source = Path("target/references/characters/player/pomp-v1.0/female_n.png")
+          if not original_source.is_file():
+              raise SystemExit(f"Original full-body source missing: {original_source}")
+          shutil.copy2(original_source, dest / "original_full_body.png")
+
+          manifest_path = dest / "manifest.json"
+          existing = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+          existing["canvas"] = list(canvas)
+          existing["migrated_review_parts"] = parts
+          existing["whole_body_comparison"] = {
+              "original": "original_full_body.png",
+              "lower_body_candidate_composite": "lower_body_3parts_composite.png",
+              "required_final_layout": "original full body and fully reassembled full body side-by-side at identical scale",
+              "status": "partial_review_only"
+          }
+          existing.setdefault("notes", [])
+          existing["notes"] = [n for n in existing["notes"] if "temporary external links" not in n]
+          existing["notes"].append("Lower-body review PNGs are physically migrated into this folder and cropped to their nontransparent alpha bounds. Original canvas placement is preserved in migrated_review_parts.")
+          manifest_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          readme_path = dest / "README.md"
+          readme = readme_path.read_text(encoding="utf-8") if readme_path.exists() else "# Female N assets\n"
+          readme = readme.replace(
+              "![](https://raw.githubusercontent.com/gancing2/AI-Game/asset-unpack/unpacked/lower_body_3parts/lower_body_3parts_composite.png)",
+              "![](./lower_body_3parts_composite.png)"
+          )
+          readme = readme.replace(
+              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/crotch_full.png",
+              "./parts/crotch.png"
+          ).replace(
+              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/leg_left_full.png",
+              "./parts/left_leg.png"
+          ).replace(
+              "https://github.com/gancing2/AI-Game/blob/asset-unpack/unpacked/lower_body_3parts/leg_right_full.png",
+              "./parts/right_leg.png"
+          )
+          readme += "\n\n## 已遷入的裁切 PNG（Review）\n\n"
+          readme += "| 原始全身參考 | 下半身三件重組（透明背景，300×573） |\n|---|---|\n"
+          readme += "| ![](./original_full_body.png) | ![](./lower_body_3parts_composite.png) |\n\n"
+          readme += "三件部件已裁除外圍透明區，原畫布 x/y 位置保存在 manifest.json。此組仍為 Review，尚未取代 Approved 下半身。\n"
+          readme_path.write_text(readme, encoding="utf-8")
+
+          print(json.dumps({"migrated": parts, "original": str(dest / "original_full_body.png"), "composite": str(dest / "lower_body_3parts_composite.png")}, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Commit migrated assets to official branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.req.outputs.destination_folder }}"
+          git commit -m "assets: migrate and trim female_n lower-body parts"
+          git push origin HEAD:subfeature/2d-game/character
