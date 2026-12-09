@@ -132,6 +132,76 @@ jobs:
           print(f"Extracted {archive.name} to {output}")
           PY
 
+      - name: Build transparent-layer QA preview and overlap report
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import json
+
+          folder = Path("target/unpacked/lower_body_3parts")
+          names = ["crotch_full.png", "leg_left_full.png", "leg_right_full.png"]
+          layers = []
+          report = {"canvas": [300, 573], "layers": {}, "pairwise_alpha_overlap_pixels": {}}
+          for name in names:
+              path = folder / name
+              im = Image.open(path).convert("RGBA")
+              if im.size != (300, 573):
+                  raise SystemExit(f"{name}: expected 300x573, got {im.size}")
+              alpha = im.getchannel("A")
+              pixels = list(alpha.getdata())
+              report["layers"][name] = {
+                  "size": list(im.size),
+                  "nonzero_alpha_pixels": sum(1 for a in pixels if a > 0),
+                  "opaque_pixels": sum(1 for a in pixels if a == 255),
+                  "alpha_bbox": list(alpha.getbbox()) if alpha.getbbox() else None
+              }
+              layers.append(im)
+
+          for i in range(len(names)):
+              for j in range(i + 1, len(names)):
+                  a = layers[i].getchannel("A")
+                  b = layers[j].getchannel("A")
+                  overlap = sum(1 for x, y in zip(a.getdata(), b.getdata()) if x > 0 and y > 0)
+                  report["pairwise_alpha_overlap_pixels"][f"{names[i]} x {names[j]}"] = overlap
+
+          bg = Image.new("RGBA", (300, 573), (245, 245, 245, 255))
+          draw = ImageDraw.Draw(bg)
+          cell = 12
+          for y in range(0, 573, cell):
+              for x in range(0, 300, cell):
+                  if (x // cell + y // cell) % 2:
+                      draw.rectangle((x, y, min(x+cell-1,299), min(y+cell-1,572)), fill=(220,220,220,255))
+
+          def render(layer):
+              out = bg.copy()
+              out.alpha_composite(layer)
+              return out.convert("RGB")
+
+          tiles = [render(layer) for layer in layers]
+          composite = bg.copy()
+          for layer in layers:
+              composite.alpha_composite(layer)
+          composite = composite.convert("RGB")
+          composite.save(folder / "lower_body_3parts_composite.png")
+
+          labels = ["CROTCH", "LEFT LEG", "RIGHT LEG", "COMPOSITE"]
+          thumbs = tiles + [composite]
+          tile_w, tile_h, label_h = 300, 573, 32
+          sheet = Image.new("RGB", (tile_w * 4, tile_h + label_h), "white")
+          d = ImageDraw.Draw(sheet)
+          for i, (label, thumb) in enumerate(zip(labels, thumbs)):
+              sheet.paste(thumb, (i * tile_w, label_h))
+              d.text((i * tile_w + 8, 8), label, fill="black")
+          sheet.save(folder / "lower_body_3parts_preview.png")
+
+          (folder / "layer_qa_report.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          PY
+
       - name: Commit extraction to asset-unpack
         working-directory: target
         shell: bash
