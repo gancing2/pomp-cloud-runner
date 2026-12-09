@@ -1,0 +1,5 @@
+{
+  "kind": "left-arm-ac-accepted-as-new-a",
+  "reason": "Bake C underneath original A into the new transparent A layer; retain original A in Git history",
+  "createdAt": "2026-12-09T13:56:00+08:00"
+}
