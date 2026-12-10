@@ -112,7 +112,7 @@ jobs:
               px = image.load()
               for y in range(image.height):
                   for x in range(image.width):
-                      r, g, b = px[x, y]
+                      r, g, b, _ = px[x, y]
                       if r >= 205 and b >= 205 and g <= 90 and abs(r-b) <= 55:
                           px[x, y] = (r, g, b, 0)
                       else:
