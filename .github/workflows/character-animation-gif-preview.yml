@@ -37,10 +37,10 @@ jobs:
             .schema_version == 1 and
             .repository == "gancing2/AI-Game" and
             .source_branch == "asset-inbox" and
-            .source_file == "uploads/Villager_walk_right.jpeg" and
+            .source_file == "uploads/Villager_walk_right_v2.jpeg" and
             .target_branch == "feature/2d-game" and
             .destination == "assets/2d/characters/npc/villager/animation-drafts/walk-right" and
-            .columns == 4 and .rows == 2 and .fps == 8 and .frame_count == 8
+            .columns == 8 and .rows == 1 and .fps == 8 and .frame_count == 8
           ' "$request_file" >/dev/null
           for key in source_branch source_file target_branch destination columns rows fps frame_count; do
             echo "$key=$(jq -r --arg k "$key" '.[$k]' "$request_file")" >> "$GITHUB_OUTPUT"
@@ -136,7 +136,7 @@ jobs:
           # Row 2 crop offset is read from the dispatch request so each alignment trial is actually applied.
           # Negative values move the crop window upward while preserving canvas size and frame order.
           row2_y_offset = int(os.environ["ROW2_Y_OFFSET"])
-          row_y_offsets = [0, row2_y_offset]
+          row_y_offsets = [0] * rows
           for index in range(expected):
               row, col = divmod(index, cols)
               row_y_offset = row_y_offsets[row] if row < len(row_y_offsets) else 0
@@ -266,11 +266,11 @@ jobs:
 
           - 角色：男性奇幻村民
           - 方向：右下（依原始素材命名 walk_right）
-          - 影格：{expected} 格，4 欄 × 2 列，先左至右、再由上至下
+          - 影格：{expected} 格，{cols} 欄 × {rows} 列，依左至右順序
           - 播放速度：{fps} FPS
           - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）；左上角會顯示目前影格編號（1/8～8/8）
           - 單格尺寸：{fw} × {fh} px
-          - 對齊修正：第 5～8 格的裁切起始 Y 累計上移 {abs(row2_y_offset)} px；影格畫布尺寸與 1→8 順序不變
+          - 對齊修正：單排切圖，所有影格共用相同 Y 起點（0 px 偏移）；影格畫布尺寸與 1→8 順序不變
           - GIF 左上角加上影格編號，方便指出是哪一格有上浮；獨立影格 PNG 保持乾淨，不加標籤
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
@@ -281,7 +281,7 @@ jobs:
 
           ## 來源與檔案
 
-          - 原始 Sprite Sheet：source/Villager_walk_right.jpeg（保留原始檔，不覆寫）
+          - 原始 Sprite Sheet：source/{source.name}（保留原始檔，不覆寫）
           - [GIF 動畫預覽](./walk_right_preview.gif)
           - [影格總覽](./frame_contact_sheet.png)
           - [影格 PNG 資料夾](./frames/)
