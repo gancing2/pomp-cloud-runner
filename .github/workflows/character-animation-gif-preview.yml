@@ -293,7 +293,6 @@ jobs:
           print(json.dumps({
               "source": str(source), "source_size": [w,h], "frame_size": [fw,fh],
               "frames": expected, "fps": fps, "sheet_aspect_ratio": sheet_ratio,
-              "sheet_ratio_matches_expected": manifest["sheet_aspect_ratio_matches_expected"],
               "gif": str(gif_path), "output": str(out)
           }, ensure_ascii=False, indent=2))
           PY
