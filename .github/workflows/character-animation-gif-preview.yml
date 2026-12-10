@@ -205,6 +205,7 @@ jobs:
               "notes": [
                   "This is a review preview, not an approved production animation.",
                   "The original JPEG sprite sheet is preserved unchanged.",
+              "The GIF preview composites transparent pixels onto a neutral checkerboard for reliable README rendering.",
                   "Inspect sword/leg intersections and the full loop before approving."
               ]
           }
@@ -222,6 +223,7 @@ jobs:
           - 方向：右下（依原始素材命名 walk_right）
           - 影格：{expected} 格，4 欄 × 2 列，先左至右、再由上至下
           - 播放速度：{fps} FPS
+          - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）
           - 單格尺寸：{fw} × {fh} px
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
