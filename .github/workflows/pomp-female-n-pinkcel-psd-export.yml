@@ -1,0 +1,50 @@
+name: Export female_n PINKCEL layered PSD
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "AI-Game source branch"
+        required: true
+        default: "subfeature/2d-game/character"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export-pinkcel-psd:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout runner tools
+        uses: actions/checkout@v4
+
+      - name: Checkout AI-Game source assets
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ inputs.source_ref }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PSD builder
+        run: python -m pip install --upgrade pip psd-tools==1.27.0 Pillow
+
+      - name: Build and validate layered PSD
+        run: |
+          python scripts/build_female_n_pinkcel_psd.py \
+            --source-dir source/assets/2d/characters/player/poses/female_n \
+            --output-dir output
+
+      - name: Upload PINKCEL import package
+        uses: actions/upload-artifact@v4
+        with:
+          name: female_n-pinkcel-layered-psd
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
