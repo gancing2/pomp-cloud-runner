@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "source_branch": "asset-inbox",
+  "source_file": "uploads/Villager_walk_right.jpeg",
+  "target_branch": "feature/2d-game",
+  "destination": "assets/2d/characters/npc/villager/animation-drafts/walk-right",
+  "columns": 4,
+  "rows": 2,
+  "frame_count": 8,
+  "fps": 8,
+  "direction": "lower-right",
+  "status": "review-preview-only",
+  "alignment_trial": {
+    "row_1_y_offset_px": 0,
+    "row_2_y_offset_px": -17,
+    "applies_to_frames": [
+      5,
+      6,
+      7,
+      8
+    ],
+    "animation_timing_changed": false,
+    "reading_order_changed": false
+  },
+  "review_overlay": "top-left frame index on GIF only; clean PNG frames unchanged"
+}
