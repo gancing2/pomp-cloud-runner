@@ -122,6 +122,13 @@ jobs:
                       if src[xx, yy] == (0, 255, 0):
                           dst[xx, yy] = 0
               keyed.putalpha(mask)
+              # Remove isolated magenta JPEG spill pixels that are no longer connected to the cell edge.
+              pixels = keyed.load()
+              for yy in range(image.height):
+                  for xx in range(image.width):
+                      r, g, b, a = pixels[xx, yy]
+                      if r >= 135 and b >= 135 and g <= 130 and abs(r-b) <= 100:
+                          pixels[xx, yy] = (r, g, b, 0)
               return keyed
 
           for index in range(expected):
