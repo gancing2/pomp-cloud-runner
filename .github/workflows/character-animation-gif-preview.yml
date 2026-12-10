@@ -45,6 +45,7 @@ jobs:
           for key in source_branch source_file target_branch destination columns rows fps frame_count; do
             echo "$key=$(jq -r --arg k "$key" '.[$k]' "$request_file")" >> "$GITHUB_OUTPUT"
           done
+          echo "row2_y_offset=$(jq -r '.alignment_trial.row_2_y_offset_px // -15' "$request_file")" >> "$GITHUB_OUTPUT"
           echo "Validated $request_file"
 
       - name: Check out uploaded source from asset-inbox
@@ -76,6 +77,7 @@ jobs:
           ROWS: ${{ steps.request.outputs.rows }}
           FPS: ${{ steps.request.outputs.fps }}
           FRAME_COUNT: ${{ steps.request.outputs.frame_count }}
+          ROW2_Y_OFFSET: ${{ steps.request.outputs.row2_y_offset }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -131,10 +133,10 @@ jobs:
                           pixels[xx, yy] = (r, g, b, 0)
               return keyed
 
-          # Second alignment pass: row 2 (frames 5–8) crop starts 15 px above the original row boundary
-          # relative to row 1. Move only its crop window upward by 15 px,
-          # preserving the 584×876 canvas and the 1→8 reading order.
-          row_y_offsets = [0, -15]
+          # Row 2 crop offset is read from the dispatch request so each alignment trial is actually applied.
+          # Negative values move the crop window upward while preserving canvas size and frame order.
+          row2_y_offset = int(os.environ["ROW2_Y_OFFSET"])
+          row_y_offsets = [0, row2_y_offset]
           for index in range(expected):
               row, col = divmod(index, cols)
               row_y_offset = row_y_offsets[row] if row < len(row_y_offsets) else 0
@@ -268,7 +270,7 @@ jobs:
           - 播放速度：{fps} FPS
           - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）；左上角會顯示目前影格編號（1/8～8/8）
           - 單格尺寸：{fw} × {fh} px
-          - 第二版對齊修正：第 5～8 格的裁切起始 Y 累計上移 15 px（比上一版再上移 5 px）；影格畫布尺寸與 1→8 順序不變
+          - 對齊修正：第 5～8 格的裁切起始 Y 累計上移 {abs(row2_y_offset)} px；影格畫布尺寸與 1→8 順序不變
           - GIF 左上角加上影格編號，方便指出是哪一格有上浮；獨立影格 PNG 保持乾淨，不加標籤
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
