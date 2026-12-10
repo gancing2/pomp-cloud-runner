@@ -109,15 +109,20 @@ jobs:
           frame_records = []
 
           def magenta_key(image):
-              px = image.load()
-              for y in range(image.height):
-                  for x in range(image.width):
-                      r, g, b, _ = px[x, y]
-                      if r >= 205 and b >= 205 and g <= 90 and abs(r-b) <= 55:
-                          px[x, y] = (r, g, b, 0)
-                      else:
-                          px[x, y] = (r, g, b, 255)
-              return image
+              # Flood-fill from the cell corner so JPEG anti-aliased magenta fringes are removed
+              # only when connected to the background; preserve isolated purple/brown character pixels.
+              probe = image.convert("RGB")
+              ImageDraw.floodfill(probe, (0, 0), (0, 255, 0), thresh=105)
+              keyed = Image.new("RGBA", image.size)
+              keyed.paste(image.convert("RGB"))
+              mask = Image.new("L", image.size, 255)
+              src, dst = probe.load(), mask.load()
+              for yy in range(image.height):
+                  for xx in range(image.width):
+                      if src[xx, yy] == (0, 255, 0):
+                          dst[xx, yy] = 0
+              keyed.putalpha(mask)
+              return keyed
 
           for index in range(expected):
               row, col = divmod(index, cols)
