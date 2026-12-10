@@ -45,7 +45,6 @@ jobs:
           for key in source_branch source_file target_branch destination columns rows fps frame_count; do
             echo "$key=$(jq -r --arg k "$key" '.[$k]' "$request_file")" >> "$GITHUB_OUTPUT"
           done
-          echo "row2_y_offset=$(jq -r '.alignment_trial.row_2_y_offset_px // -15' "$request_file")" >> "$GITHUB_OUTPUT"
           echo "Validated $request_file"
 
       - name: Check out uploaded source from asset-inbox
@@ -77,7 +76,6 @@ jobs:
           ROWS: ${{ steps.request.outputs.rows }}
           FPS: ${{ steps.request.outputs.fps }}
           FRAME_COUNT: ${{ steps.request.outputs.frame_count }}
-          ROW2_Y_OFFSET: ${{ steps.request.outputs.row2_y_offset }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -133,9 +131,8 @@ jobs:
                           pixels[xx, yy] = (r, g, b, 0)
               return keyed
 
-          # Row 2 crop offset is read from the dispatch request so each alignment trial is actually applied.
-          # Negative values move the crop window upward while preserving canvas size and frame order.
-          row2_y_offset = int(os.environ["ROW2_Y_OFFSET"])
+          # This request uses a single horizontal row; every frame starts at source Y=0.
+          # There is no second-row crop offset to apply to this 8-frame sheet.
           row_y_offsets = [0] * rows
           for index in range(expected):
               row, col = divmod(index, cols)
@@ -236,8 +233,6 @@ jobs:
               "source_sha256": digest,
               "source_dimensions": [w, h],
               "source_aspect_ratio": sheet_ratio,
-              "expected_sheet_aspect_ratio": "4:3",
-              "sheet_aspect_ratio_matches_expected": abs(sheet_ratio - 4/3) < 0.01,
               "grid": {"columns": cols, "rows": rows, "reading_order": "left-to-right, top-to-bottom"},
               "frame_count": expected,
               "frame_dimensions": [fw, fh],
@@ -273,7 +268,7 @@ jobs:
           - 對齊修正：單排切圖，所有影格共用相同 Y 起點（0 px 偏移）；影格畫布尺寸與 1→8 順序不變
           - GIF 左上角加上影格編號，方便指出是哪一格有上浮；獨立影格 PNG 保持乾淨，不加標籤
           - 原圖尺寸：{w} × {h} px
-          - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
+          - 原圖比例：{sheet_ratio:.4f}（8 格橫排；單格比例 {frame_ratio:.4f}）
 
           ## 逐格檢查
 
