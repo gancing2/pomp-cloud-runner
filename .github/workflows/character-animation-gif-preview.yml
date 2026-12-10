@@ -131,10 +131,10 @@ jobs:
                           pixels[xx, yy] = (r, g, b, 0)
               return keyed
 
-          # First alignment pass: row 2 (frames 5–8) starts 10 px too low
-          # relative to row 1. Move only its crop window upward by 10 px,
+          # Second alignment pass: row 2 (frames 5–8) crop starts 15 px above the original row boundary
+          # relative to row 1. Move only its crop window upward by 15 px,
           # preserving the 584×876 canvas and the 1→8 reading order.
-          row_y_offsets = [0, -10]
+          row_y_offsets = [0, -15]
           for index in range(expected):
               row, col = divmod(index, cols)
               row_y_offset = row_y_offsets[row] if row < len(row_y_offsets) else 0
@@ -248,7 +248,7 @@ jobs:
           - 播放速度：{fps} FPS
           - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）
           - 單格尺寸：{fw} × {fh} px
-          - 第一版對齊修正：第 5～8 格的裁切起始 Y 上移 10 px；影格畫布尺寸與 1→8 順序不變
+          - 第二版對齊修正：第 5～8 格的裁切起始 Y 累計上移 15 px（比上一版再上移 5 px）；影格畫布尺寸與 1→8 順序不變
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
 
