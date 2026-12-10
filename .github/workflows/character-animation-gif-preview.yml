@@ -169,7 +169,27 @@ jobs:
               bg.alpha_composite(frame)
               return bg.convert("RGB")
 
-          gif_frames = [checker_composite(frame).quantize(colors=256, method=Image.Quantize.MEDIANCUT) for frame in rgba_frames]
+          # Add a frame index only to the review GIF (never to the clean PNG assets).
+          # This makes it easy to identify which numbered pose is high/low while reviewing playback.
+          from PIL import ImageFont
+          try:
+              frame_label_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
+          except OSError:
+              frame_label_font = ImageFont.load_default()
+          gif_frames = []
+          for frame_index, frame in enumerate(rgba_frames, start=1):
+              labeled = checker_composite(frame)
+              label_draw = ImageDraw.Draw(labeled)
+              label = f"{frame_index}/{expected}"
+              box = label_draw.textbbox((0, 0), label, font=frame_label_font)
+              label_w, label_h = box[2] - box[0], box[3] - box[1]
+              pad = 7
+              label_draw.rounded_rectangle(
+                  (8, 8, 8 + label_w + pad * 2, 8 + label_h + pad * 2),
+                  radius=5, fill=(20, 20, 20)
+              )
+              label_draw.text((8 + pad, 8 + pad - box[1]), label, font=frame_label_font, fill=(255, 255, 255))
+              gif_frames.append(labeled.quantize(colors=256, method=Image.Quantize.MEDIANCUT))
           gif_path = out / "walk_right_preview.gif"
           gif_frames[0].save(
               gif_path,
@@ -246,9 +266,10 @@ jobs:
           - 方向：右下（依原始素材命名 walk_right）
           - 影格：{expected} 格，4 欄 × 2 列，先左至右、再由上至下
           - 播放速度：{fps} FPS
-          - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）
+          - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）；左上角會顯示目前影格編號（1/8～8/8）
           - 單格尺寸：{fw} × {fh} px
           - 第二版對齊修正：第 5～8 格的裁切起始 Y 累計上移 15 px（比上一版再上移 5 px）；影格畫布尺寸與 1→8 順序不變
+          - GIF 左上角加上影格編號，方便指出是哪一格有上浮；獨立影格 PNG 保持乾淨，不加標籤
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
 
