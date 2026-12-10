@@ -1,0 +1,277 @@
+name: Character Animation — Build GIF Preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/animation-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: character-animation-preview
+  cancel-in-progress: false
+
+jobs:
+  build-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Validate animation request
+        id: request
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/animation-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .source_branch == "asset-inbox" and
+            .source_file == "uploads/Villager_walk_right.jpeg" and
+            .target_branch == "feature/2d-game" and
+            .destination == "assets/2d/characters/npc/villager/animation-drafts/walk-right" and
+            .columns == 4 and .rows == 2 and .fps == 8 and .frame_count == 8
+          ' "$request_file" >/dev/null
+          for key in source_branch source_file target_branch destination columns rows fps frame_count; do
+            echo "$key=$(jq -r --arg k "$key" '.[$k]' "$request_file")" >> "$GITHUB_OUTPUT"
+          done
+          echo "Validated $request_file"
+
+      - name: Check out uploaded source from asset-inbox
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.source_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out target 2D Game feature branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.target_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
+
+      - name: Slice sprite sheet and build review GIF
+        env:
+          SOURCE_FILE: ${{ steps.request.outputs.source_file }}
+          DESTINATION: ${{ steps.request.outputs.destination }}
+          COLUMNS: ${{ steps.request.outputs.columns }}
+          ROWS: ${{ steps.request.outputs.rows }}
+          FPS: ${{ steps.request.outputs.fps }}
+          FRAME_COUNT: ${{ steps.request.outputs.frame_count }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageOps
+          import json, os, hashlib, math
+
+          source = Path("source") / os.environ["SOURCE_FILE"]
+          out = Path("target") / os.environ["DESTINATION"]
+          if not source.is_file():
+              raise SystemExit(f"Source sprite sheet not found: {source}")
+          cols, rows = int(os.environ["COLUMNS"]), int(os.environ["ROWS"])
+          fps, expected = int(os.environ["FPS"]), int(os.environ["FRAME_COUNT"])
+          if cols * rows != expected:
+              raise SystemExit("columns × rows must equal frame_count")
+          if fps < 1 or fps > 30:
+              raise SystemExit("FPS must be between 1 and 30")
+
+          im = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+          w, h = im.size
+          if w % cols or h % rows:
+              raise SystemExit(f"Sprite sheet {w}×{h} cannot be divided evenly into {cols}×{rows}")
+          fw, fh = w // cols, h // rows
+          if fw < 16 or fh < 16:
+              raise SystemExit(f"Frame cells are unexpectedly small: {fw}×{fh}")
+
+          out.mkdir(parents=True, exist_ok=True)
+          frames_dir = out / "frames"
+          frames_dir.mkdir(parents=True, exist_ok=True)
+          rgba_frames = []
+          frame_records = []
+
+          def magenta_key(image):
+              px = image.load()
+              for y in range(image.height):
+                  for x in range(image.width):
+                      r, g, b = px[x, y]
+                      if r >= 205 and b >= 205 and g <= 90 and abs(r-b) <= 55:
+                          px[x, y] = (r, g, b, 0)
+                      else:
+                          px[x, y] = (r, g, b, 255)
+              return image
+
+          for index in range(expected):
+              row, col = divmod(index, cols)
+              cell = im.crop((col * fw, row * fh, (col + 1) * fw, (row + 1) * fh))
+              rgba = magenta_key(cell.convert("RGBA"))
+              name = f"frame-{index + 1:02d}.png"
+              rgba.save(frames_dir / name, optimize=True)
+              rgba_frames.append(rgba)
+              frame_records.append({
+                  "index": index + 1,
+                  "file": f"frames/{name}",
+                  "grid": [row + 1, col + 1],
+                  "crop": [col * fw, row * fh, (col + 1) * fw, (row + 1) * fh],
+                  "size": [fw, fh],
+                  "nontransparent_bbox": list(rgba.getchannel("A").getbbox()) if rgba.getchannel("A").getbbox() else None
+              })
+
+          sample = Image.new("RGB", (fw, fh * expected), (255, 0, 255))
+          for i, frame in enumerate(rgba_frames):
+              sample.paste(frame.convert("RGB"), (0, i * fh), frame.getchannel("A"))
+          quantized_palette = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+          palette = [255, 0, 255] + quantized_palette.getpalette()[:255 * 3]
+          palette += [0] * (768 - len(palette))
+
+          gif_frames = []
+          for frame in rgba_frames:
+              q = frame.convert("RGB").quantize(palette=quantized_palette)
+              alpha = frame.getchannel("A")
+              indexed = Image.new("P", frame.size)
+              indexed.putdata([0 if a < 128 else v + 1 for v, a in zip(q.getdata(), alpha.getdata())])
+              indexed.putpalette(palette)
+              indexed.info["transparency"] = 0
+              gif_frames.append(indexed)
+
+          gif_path = out / "walk_right_preview.gif"
+          gif_frames[0].save(
+              gif_path,
+              save_all=True,
+              append_images=gif_frames[1:],
+              duration=round(1000 / fps),
+              loop=0,
+              transparency=0,
+              disposal=2,
+              optimize=False
+          )
+
+          cell_w, cell_h, label_h, gap = 240, 240, 24, 8
+          cols_preview = 4
+          rows_preview = math.ceil(expected / cols_preview)
+          sheet = Image.new("RGB", (cols_preview * (cell_w + gap) + gap, rows_preview * (cell_h + label_h + gap) + gap), (245,245,245))
+          draw = ImageDraw.Draw(sheet)
+          for i, frame in enumerate(rgba_frames):
+              x = gap + (i % cols_preview) * (cell_w + gap)
+              y = gap + (i // cols_preview) * (cell_h + label_h + gap)
+              draw.text((x + 4, y + 4), f"FRAME {i + 1:02d}", fill=(20,20,20))
+              bg = Image.new("RGBA", frame.size, (235,235,235,255))
+              d = ImageDraw.Draw(bg)
+              tile = 12
+              for yy in range(0, fh, tile):
+                  for xx in range(0, fw, tile):
+                      if ((xx // tile) + (yy // tile)) % 2:
+                          d.rectangle((xx,yy,min(xx+tile-1,fw-1),min(yy+tile-1,fh-1)), fill=(205,205,205,255))
+              bg.alpha_composite(frame)
+              preview = bg.convert("RGB")
+              preview.thumbnail((cell_w, cell_h))
+              sheet.paste(preview, (x + (cell_w-preview.width)//2, y + label_h + (cell_h-preview.height)//2))
+          sheet.save(out / "frame_contact_sheet.png", optimize=True)
+
+          digest = hashlib.sha256(source.read_bytes()).hexdigest()
+          sheet_ratio = round(w / h, 6)
+          frame_ratio = round(fw / fh, 6)
+          manifest = {
+              "status": "review_pending",
+              "character": "male fantasy villager",
+              "direction": "lower-right (source filename: walk_right)",
+              "source": os.environ["SOURCE_FILE"],
+              "source_sha256": digest,
+              "source_dimensions": [w, h],
+              "source_aspect_ratio": sheet_ratio,
+              "expected_sheet_aspect_ratio": "4:3",
+              "sheet_aspect_ratio_matches_expected": abs(sheet_ratio - 4/3) < 0.01,
+              "grid": {"columns": cols, "rows": rows, "reading_order": "left-to-right, top-to-bottom"},
+              "frame_count": expected,
+              "frame_dimensions": [fw, fh],
+              "frame_aspect_ratio": frame_ratio,
+              "fps": fps,
+              "gif_duration_ms_per_frame": round(1000 / fps),
+              "background_key": "#FF00FF (JPEG tolerance applied)",
+              "frames": frame_records,
+              "notes": [
+                  "This is a review preview, not an approved production animation.",
+                  "The original JPEG sprite sheet is preserved unchanged.",
+                  "Inspect sword/leg intersections and the full loop before approving."
+              ]
+          }
+          (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          readme = f"""# Villager｜Walk Right 動畫預覽
+
+          > **狀態：待視覺驗收（非正式定稿）**。本頁 GIF 由 GitHub Actions Runner 從原始 Sprite Sheet 自動切格產生；正式來源仍是原始圖片。
+
+          ## 動畫播放
+
+          ![Villager walk right GIF preview](./walk_right_preview.gif)
+
+          - 角色：男性奇幻村民
+          - 方向：右下（依原始素材命名 walk_right）
+          - 影格：{expected} 格，4 欄 × 2 列，先左至右、再由上至下
+          - 播放速度：{fps} FPS
+          - 單格尺寸：{fw} × {fh} px
+          - 原圖尺寸：{w} × {h} px
+          - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
+
+          ## 逐格檢查
+
+          ![Eight frame contact sheet](./frame_contact_sheet.png)
+
+          ## 來源與檔案
+
+          - 原始 Sprite Sheet：source/Villager_walk_right.jpeg（保留原始檔，不覆寫）
+          - [GIF 動畫預覽](./walk_right_preview.gif)
+          - [影格總覽](./frame_contact_sheet.png)
+          - [影格 PNG 資料夾](./frames/)
+          - [機器可讀設定與檢查資料](./manifest.json)
+
+          ## 驗收提醒
+
+          目前只產生切格與播放預覽，不代表動畫已核准。請特別檢查循環接點、腳部接地、劍是否穿過腿部，以及各格角色比例是否一致。若發現問題，先以本次切格結果判斷，不覆蓋或重新生成原始素材。
+          """
+          (out / "README.md").write_text(readme, encoding="utf-8")
+          source_copy = out / "source"
+          source_copy.mkdir(exist_ok=True)
+          (source_copy / source.name).write_bytes(source.read_bytes())
+          print(json.dumps({
+              "source": str(source), "source_size": [w,h], "frame_size": [fw,fh],
+              "frames": expected, "fps": fps, "sheet_aspect_ratio": sheet_ratio,
+              "sheet_ratio_matches_expected": manifest["sheet_aspect_ratio_matches_expected"],
+              "gif": str(gif_path), "output": str(out)
+          }, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Publish preview and README to the 2D Game feature branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.request.outputs.destination }}/"
+          if git diff --cached --quiet; then
+            echo "No animation preview changes to publish."
+            exit 0
+          fi
+          git commit -m "assets(2d-game): add villager walk-right GIF preview"
+          git fetch origin "${{ steps.request.outputs.target_branch }}"
+          git rebase "origin/${{ steps.request.outputs.target_branch }}"
+          git push origin "HEAD:${{ steps.request.outputs.target_branch }}"
