@@ -39,7 +39,7 @@ jobs:
             .source_branch == "asset-inbox" and
             .source_file == "uploads/Villager_walk_right_v2.jpeg" and
             .target_branch == "feature/2d-game" and
-            .destination == "assets/2d/characters/npc/villager/animation-drafts/walk-right" and
+            .destination == "assets/2d/characters/npc/villager/animation-drafts/walk-right-v2" and
             .columns == 8 and .rows == 1 and .fps == 8 and .frame_count == 8
           ' "$request_file" >/dev/null
           for key in source_branch source_file target_branch destination columns rows fps frame_count; do
