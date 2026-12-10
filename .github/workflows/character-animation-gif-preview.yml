@@ -131,9 +131,18 @@ jobs:
                           pixels[xx, yy] = (r, g, b, 0)
               return keyed
 
+          # First alignment pass: row 2 (frames 5–8) starts 10 px too low
+          # relative to row 1. Move only its crop window upward by 10 px,
+          # preserving the 584×876 canvas and the 1→8 reading order.
+          row_y_offsets = [0, -10]
           for index in range(expected):
               row, col = divmod(index, cols)
-              cell = im.crop((col * fw, row * fh, (col + 1) * fw, (row + 1) * fh))
+              row_y_offset = row_y_offsets[row] if row < len(row_y_offsets) else 0
+              crop_top = row * fh + row_y_offset
+              crop_bottom = crop_top + fh
+              if crop_top < 0 or crop_bottom > h:
+                  raise SystemExit(f"Frame {index + 1} crop is outside the source sheet: y={crop_top}..{crop_bottom}")
+              cell = im.crop((col * fw, crop_top, (col + 1) * fw, crop_bottom))
               rgba = magenta_key(cell.convert("RGBA"))
               name = f"frame-{index + 1:02d}.png"
               rgba.save(frames_dir / name, optimize=True)
@@ -142,7 +151,8 @@ jobs:
                   "index": index + 1,
                   "file": f"frames/{name}",
                   "grid": [row + 1, col + 1],
-                  "crop": [col * fw, row * fh, (col + 1) * fw, (row + 1) * fh],
+                  "crop": [col * fw, crop_top, (col + 1) * fw, crop_bottom],
+                  "row_y_offset": row_y_offset,
                   "size": [fw, fh],
                   "nontransparent_bbox": list(rgba.getchannel("A").getbbox()) if rgba.getchannel("A").getbbox() else None
               })
@@ -209,6 +219,7 @@ jobs:
               "grid": {"columns": cols, "rows": rows, "reading_order": "left-to-right, top-to-bottom"},
               "frame_count": expected,
               "frame_dimensions": [fw, fh],
+              "row_y_offsets_px": row_y_offsets,
               "frame_aspect_ratio": frame_ratio,
               "fps": fps,
               "gif_duration_ms_per_frame": round(1000 / fps),
@@ -237,6 +248,7 @@ jobs:
           - 播放速度：{fps} FPS
           - GIF 背景：灰白棋盤格（原始背景已去除，透明區以棋盤格呈現）
           - 單格尺寸：{fw} × {fh} px
+          - 第一版對齊修正：第 5～8 格的裁切起始 Y 上移 10 px；影格畫布尺寸與 1→8 順序不變
           - 原圖尺寸：{w} × {h} px
           - 原圖比例：{sheet_ratio:.4f}（預期 4:3：{"符合" if abs(sheet_ratio-4/3)<0.01 else "不符合，請留意格子比例"}）
 
