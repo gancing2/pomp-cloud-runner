@@ -135,23 +135,19 @@ jobs:
                   "nontransparent_bbox": list(rgba.getchannel("A").getbbox()) if rgba.getchannel("A").getbbox() else None
               })
 
-          sample = Image.new("RGB", (fw, fh * expected), (255, 0, 255))
-          for i, frame in enumerate(rgba_frames):
-              sample.paste(frame.convert("RGB"), (0, i * fh), frame.getchannel("A"))
-          quantized_palette = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
-          palette = [255, 0, 255] + quantized_palette.getpalette()[:255 * 3]
-          palette += [0] * (768 - len(palette))
+          # Composite keyed transparency onto a neutral checkerboard for reliable GIF display in GitHub README.
+          def checker_composite(frame):
+              bg = Image.new("RGBA", frame.size, (235,235,235,255))
+              d = ImageDraw.Draw(bg)
+              tile = 16
+              for yy in range(0, fh, tile):
+                  for xx in range(0, fw, tile):
+                      if ((xx // tile) + (yy // tile)) % 2:
+                          d.rectangle((xx,yy,min(xx+tile-1,fw-1),min(yy+tile-1,fh-1)), fill=(205,205,205,255))
+              bg.alpha_composite(frame)
+              return bg.convert("RGB")
 
-          gif_frames = []
-          for frame in rgba_frames:
-              q = frame.convert("RGB").quantize(palette=quantized_palette)
-              alpha = frame.getchannel("A")
-              indexed = Image.new("P", frame.size)
-              indexed.putdata([0 if a < 128 else v + 1 for v, a in zip(q.getdata(), alpha.getdata())])
-              indexed.putpalette(palette)
-              indexed.info["transparency"] = 0
-              gif_frames.append(indexed)
-
+          gif_frames = [checker_composite(frame).quantize(colors=256, method=Image.Quantize.MEDIANCUT) for frame in rgba_frames]
           gif_path = out / "walk_right_preview.gif"
           gif_frames[0].save(
               gif_path,
@@ -159,7 +155,6 @@ jobs:
               append_images=gif_frames[1:],
               duration=round(1000 / fps),
               loop=0,
-              transparency=0,
               disposal=2,
               optimize=False
           )
