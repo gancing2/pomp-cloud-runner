@@ -91,15 +91,17 @@ jobs:
           upload_ids = __import__("re").findall(r'data-upload_id="(\\d+)', page.text)
           if not csrf_match:
               raise SystemExit("itch.io page did not expose a CSRF token.")
-          if not upload_ids:
-              raise SystemExit("itch.io page did not expose a downloadable upload ID.")
           csrf = csrf_match.group(1)
 
-          # itch.io's visible Download control is JavaScript-driven. Reproduce its
-          # documented browser flow: POST /download_url, then POST /file/{upload_id}.
+          # itch.io may defer upload selection until the download page. Its direct
+          # flow permits POST /download_url with only the CSRF token when the game
+          # page does not expose an upload ID.
+          download_payload = {"csrf_token": csrf}
+          if upload_ids:
+              download_payload["upload_id"] = upload_ids[0]
           download_page_response = session.post(
               page_url.rstrip("/") + "/download_url",
-              data={"csrf_token": csrf, "upload_id": upload_ids[0]},
+              data=download_payload,
               headers={"X-Requested-With": "XMLHttpRequest", "Referer": page_url},
               timeout=60,
           )
