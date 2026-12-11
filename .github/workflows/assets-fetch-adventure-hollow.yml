@@ -1,0 +1,204 @@
+name: Assets — Fetch Adventure Hollow from source page
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "dispatch/asset-fetch-requests/adventure-hollow-*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adventure-hollow-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out runner request repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Resolve and validate request
+        id: request
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/asset-fetch-requests/adventure-hollow-[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .target_branch == "feature/ai-first-game" and
+            .asset_dir == "assets/second-game-candidates/adventure-hollow" and
+            .source_page == "https://chiewaters.itch.io/adventure-hollow-free-starter-pack-35"
+          ' "$request_file" >/dev/null
+          echo "target_branch=$(jq -r '.target_branch' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "asset_dir=$(jq -r '.asset_dir' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "source_page=$(jq -r '.source_page' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "Validated request: $request_file"
+
+      - name: Check out AI-Game target branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.target_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: AI-Game
+          persist-credentials: true
+
+      - name: Install image inspection tools
+        run: python -m pip install --disable-pip-version-check Pillow requests beautifulsoup4
+
+      - name: Download, safely extract, inspect and build original-image previews
+        working-directory: AI-Game
+        env:
+          ASSET_DIR: ${{ steps.request.outputs.asset_dir }}
+          SOURCE_PAGE: ${{ steps.request.outputs.source_page }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from urllib.parse import urljoin
+          from zipfile import ZipFile, BadZipFile
+          from io import BytesIO
+          import json, shutil, requests
+          from bs4 import BeautifulSoup
+          from PIL import Image, ImageDraw
+
+          root = Path(__import__("os").environ["ASSET_DIR"])
+          page_url = __import__("os").environ["SOURCE_PAGE"]
+          cfg_path = root / "source.json"
+          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+          session = requests.Session()
+          session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; AI-Game-AssetPreview/1.0)"})
+
+          def get(url):
+              r = session.get(url, timeout=60)
+              r.raise_for_status()
+              return r
+
+          page = get(page_url)
+          candidates = []
+          for a in BeautifulSoup(page.text, "html.parser").find_all("a", href=True):
+              href = urljoin(page.url, a["href"])
+              label = a.get_text(" ", strip=True).lower()
+              if ".zip" in href.lower() or "download" in href.lower() or "download" in label:
+                  candidates.append(href)
+          candidates.insert(0, page_url.rstrip("/") + "/download")
+
+          archive = None
+          errors = []
+          seen = set()
+          for candidate in candidates:
+              if candidate in seen:
+                  continue
+              seen.add(candidate)
+              try:
+                  r = get(candidate)
+                  if r.content[:4] == b"PK\x03\x04" or r.content[:2] == b"PK":
+                      archive = r
+                      break
+                  soup = BeautifulSoup(r.text, "html.parser")
+                  for a in soup.find_all("a", href=True):
+                      href = urljoin(r.url, a["href"])
+                      if ".zip" in href.lower():
+                          try:
+                              z = get(href)
+                              if z.content[:2] == b"PK":
+                                  archive = z
+                                  break
+                          except Exception as exc:
+                              errors.append(f"{href}: {exc}")
+                  if archive:
+                      break
+              except Exception as exc:
+                  errors.append(f"{candidate}: {exc}")
+
+          if archive is None:
+              raise SystemExit("Could not obtain the original ZIP automatically. The itch.io page may require an interactive download step. No substitute images were used. " + " | ".join(errors[-4:]))
+
+          zip_name = cfg.get("expected_archive", "adventure-hollow.zip")
+          zip_path = root / zip_name
+          zip_path.write_bytes(archive.content)
+
+          raw = root / "raw"
+          if raw.exists():
+              shutil.rmtree(raw)
+          raw.mkdir(parents=True)
+          with ZipFile(BytesIO(archive.content)) as zf:
+              entries = [e for e in zf.infolist() if not e.is_dir()]
+              if len(entries) > 500 or sum(e.file_size for e in entries) > 250 * 1024 * 1024:
+                  raise SystemExit("Archive exceeds safety limits.")
+              for e in entries:
+                  p = PurePosixPath(e.filename)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe archive path: {e.filename}")
+                  dest = raw.joinpath(*p.parts)
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with zf.open(e) as src, dest.open("wb") as dst:
+                      shutil.copyfileobj(src, dst)
+
+          images, records = [], []
+          for p in sorted(raw.rglob("*")):
+              if not p.is_file() or p.suffix.lower() not in {".png", ".webp", ".jpg", ".jpeg"}:
+                  continue
+              try:
+                  im = Image.open(p).convert("RGBA")
+                  alpha = im.getchannel("A")
+                  bbox = alpha.getbbox()
+                  records.append({"file": p.relative_to(raw).as_posix(), "width": im.width, "height": im.height, "alpha_bbox": list(bbox) if bbox else None, "has_transparency": alpha.getextrema()[0] < 255})
+                  images.append((p, im))
+              except Exception as exc:
+                  records.append({"file": p.relative_to(raw).as_posix(), "error": str(exc)})
+          if not images:
+              raise SystemExit("ZIP extracted but contains no readable supported image files.")
+
+          preview = root / "preview"
+          preview.mkdir(exist_ok=True)
+          cols, cw, ch = 5, 220, 250
+          rows = (len(images) + cols - 1) // cols
+          sheet = Image.new("RGB", (cols*cw, rows*ch), (238,238,238))
+          draw = ImageDraw.Draw(sheet)
+          for i, (p, im) in enumerate(images):
+              x, y = (i % cols)*cw, (i // cols)*ch
+              thumb = im.copy()
+              thumb.thumbnail((cw-24, ch-54), Image.Resampling.LANCZOS)
+              tile = Image.new("RGBA", (cw-16, ch-42), (255,255,255,0))
+              tile.alpha_composite(thumb, ((tile.width-thumb.width)//2, (tile.height-thumb.height)//2))
+              sheet.paste(tile.convert("RGB"), (x+8,y+8))
+              draw.text((x+8,y+ch-28), p.name[:28], fill=(20,20,20))
+          sheet.save(preview / "contact-sheet.jpg", quality=94)
+
+          (root / "image-manifest.json").write_text(json.dumps({"archive":zip_name,"image_count":len(images),"files":records},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          lines = ["# Adventure Hollow — original asset preview", "", f"Source: {page_url}", "", f"Author: {cfg.get('author','See source page')}", "", f"License: {cfg.get('license_summary','See source page')}", "", f"Extracted readable images: **{len(images)}**", "", "## Original-image contact sheet", "", "![Original extracted images](preview/contact-sheet.jpg)", "", "## Individual original files", ""]
+          for p, im in images:
+              rel = p.relative_to(root).as_posix()
+              lines += [f"### {p.name}", "", f"![{p.name}]({rel})", "", f"- Dimensions: {im.width} × {im.height}", ""]
+          lines += ["## Notes", "", "- Images shown above are the actual files extracted from the creator's ZIP; no search-result substitutes or generated mockups are used.", "- Original files are retained in raw/.", "- Contact sheet is inspection-only; inspect the individual files for exact quality.", "- Recheck the creator page for current license terms before release.", ""]
+          (root / "README.md").write_text("\n".join(lines),encoding="utf-8")
+          print(f"Extracted {len(entries)} archive files; previewed {len(images)} original images.")
+          PY
+
+      - name: Commit extracted source assets and preview to AI-Game
+        working-directory: AI-Game
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.request.outputs.asset_dir }}/"
+          if git diff --cached --quiet; then
+            echo "No generated asset changes to commit."
+          else
+            git commit -m "assets: fetch and preview Adventure Hollow starter pack"
+            git push origin HEAD:"${{ steps.request.outputs.target_branch }}"
+          fi
