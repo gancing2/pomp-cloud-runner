@@ -88,7 +88,7 @@ jobs:
 
           page = get(page_url)
           csrf_match = __import__("re").search(r'csrf_token" value="([^"]+)', page.text)
-          upload_ids = __import__("re").findall(r'data-upload_id="(\\d+)', page.text)
+          upload_ids = __import__("re").findall(r'data-upload_id="(\d+)', page.text)
           if not csrf_match:
               raise SystemExit("itch.io page did not expose a CSRF token.")
           csrf = csrf_match.group(1)
@@ -113,7 +113,7 @@ jobs:
 
           download_page = get(download_page_url)
           dl_csrf_match = __import__("re").search(r'csrf_token" value="([^"]+)', download_page.text)
-          dl_upload_ids = __import__("re").findall(r'data-upload_id="(\\d+)', download_page.text)
+          dl_upload_ids = __import__("re").findall(r'data-upload_id="(\d+)', download_page.text)
           upload_id = (dl_upload_ids or upload_ids)[0]
           file_response = session.post(
               page_url.rstrip("/") + f"/file/{upload_id}",
