@@ -87,45 +87,47 @@ jobs:
               return r
 
           page = get(page_url)
-          candidates = []
-          for a in BeautifulSoup(page.text, "html.parser").find_all("a", href=True):
-              href = urljoin(page.url, a["href"])
-              label = a.get_text(" ", strip=True).lower()
-              if ".zip" in href.lower() or "download" in href.lower() or "download" in label:
-                  candidates.append(href)
-          candidates.insert(0, page_url.rstrip("/") + "/download")
+          csrf_match = __import__("re").search(r'csrf_token" value="([^"]+)', page.text)
+          upload_ids = __import__("re").findall(r'data-upload_id="(\\d+)', page.text)
+          if not csrf_match:
+              raise SystemExit("itch.io page did not expose a CSRF token.")
+          if not upload_ids:
+              raise SystemExit("itch.io page did not expose a downloadable upload ID.")
+          csrf = csrf_match.group(1)
 
-          archive = None
-          errors = []
-          seen = set()
-          for candidate in candidates:
-              if candidate in seen:
-                  continue
-              seen.add(candidate)
-              try:
-                  r = get(candidate)
-                  if r.content[:4] == b"PK\x03\x04" or r.content[:2] == b"PK":
-                      archive = r
-                      break
-                  soup = BeautifulSoup(r.text, "html.parser")
-                  for a in soup.find_all("a", href=True):
-                      href = urljoin(r.url, a["href"])
-                      if ".zip" in href.lower():
-                          try:
-                              z = get(href)
-                              if z.content[:2] == b"PK":
-                                  archive = z
-                                  break
-                          except Exception as exc:
-                              errors.append(f"{href}: {exc}")
-                  if archive:
-                      break
-              except Exception as exc:
-                  errors.append(f"{candidate}: {exc}")
+          # itch.io's visible Download control is JavaScript-driven. Reproduce its
+          # documented browser flow: POST /download_url, then POST /file/{upload_id}.
+          download_page_response = session.post(
+              page_url.rstrip("/") + "/download_url",
+              data={"csrf_token": csrf, "upload_id": upload_ids[0]},
+              headers={"X-Requested-With": "XMLHttpRequest", "Referer": page_url},
+              timeout=60,
+          )
+          download_page_response.raise_for_status()
+          download_data = download_page_response.json()
+          download_page_url = download_data.get("url")
+          if not download_page_url:
+              raise SystemExit("itch.io did not return a download page URL; it may require an account or a manual download step.")
 
-          if archive is None:
-              raise SystemExit("Could not obtain the original ZIP automatically. The itch.io page may require an interactive download step. No substitute images were used. " + " | ".join(errors[-4:]))
+          download_page = get(download_page_url)
+          dl_csrf_match = __import__("re").search(r'csrf_token" value="([^"]+)', download_page.text)
+          dl_upload_ids = __import__("re").findall(r'data-upload_id="(\\d+)', download_page.text)
+          upload_id = (dl_upload_ids or upload_ids)[0]
+          file_response = session.post(
+              page_url.rstrip("/") + f"/file/{upload_id}",
+              data={"csrf_token": dl_csrf_match.group(1) if dl_csrf_match else csrf},
+              headers={"X-Requested-With": "XMLHttpRequest", "Referer": download_page_url},
+              timeout=60,
+          )
+          file_response.raise_for_status()
+          file_data = file_response.json()
+          cdn_url = file_data.get("url")
+          if not cdn_url:
+              raise SystemExit("itch.io did not return a signed file URL.")
 
+          archive = get(cdn_url)
+          if archive.content[:2] != b"PK":
+              raise SystemExit(f"Signed download returned non-ZIP content (HTTP {archive.status_code}, {archive.headers.get('content-type')}).")
           zip_name = cfg.get("expected_archive", "adventure-hollow.zip")
           zip_path = root / zip_name
           zip_path.write_bytes(archive.content)
