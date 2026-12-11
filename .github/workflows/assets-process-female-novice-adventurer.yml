@@ -1,0 +1,150 @@
+name: Assets — Archive and optimize female novice adventurer PNG
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/character-image-process-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: female-novice-adventurer-image-process
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Validate request
+        id: req
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/character-image-process-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file" && test -f "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .source_branch == "asset-inbox" and
+            .source_path == "uploads/Gemini_Generated_Image_v5pdjqv5pdjqv5pd.png" and
+            .target_branch == "feature/ai-first-game" and
+            .destination_folder == "assets/2d/characters/villager/female"
+          ' "$request_file" >/dev/null
+          echo "source_path=$(jq -r '.source_path' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "destination_folder=$(jq -r '.destination_folder' "$request_file")" >> "$GITHUB_OUTPUT"
+
+      - name: Check out uploaded source
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out game development branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: feature/ai-first-game
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
+
+      - name: Archive original and create game-sized PNG
+        env:
+          SOURCE_PATH: ${{ steps.req.outputs.source_path }}
+          DESTINATION_FOLDER: ${{ steps.req.outputs.destination_folder }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import json, os
+
+          src = Path("source") / os.environ["SOURCE_PATH"]
+          dest = Path("target") / os.environ["DESTINATION_FOLDER"]
+          source_dir = dest / "source"
+          source_dir.mkdir(parents=True, exist_ok=True)
+          if not src.is_file():
+              raise SystemExit(f"Uploaded image not found: {src}")
+
+          im = Image.open(src)
+          if im.format != "PNG":
+              raise SystemExit(f"Expected PNG, got {im.format}")
+          im = im.convert("RGBA")
+          original_out = source_dir / "novice_adventurer_female_original.png"
+          game_out = dest / "novice_adventurer_female.png"
+          im.save(original_out, format="PNG", optimize=True)
+
+          alpha = im.getchannel("A")
+          bbox = alpha.getbbox()
+          if bbox is None:
+              raise SystemExit("Image has no visible pixels in its alpha channel")
+          cropped = im.crop(bbox)
+          cropped.thumbnail((512, 512), Image.Resampling.LANCZOS)
+          cropped.save(game_out, format="PNG", optimize=True)
+
+          report = {
+              "source": os.environ["SOURCE_PATH"],
+              "original": {
+                  "file": "source/novice_adventurer_female_original.png",
+                  "size_px": list(im.size),
+                  "file_bytes": original_out.stat().st_size,
+                  "alpha_bbox": list(bbox)
+              },
+              "game_ready": {
+                  "file": "novice_adventurer_female.png",
+                  "size_px": list(cropped.size),
+                  "file_bytes": game_out.stat().st_size,
+                  "max_dimension_px": 512,
+                  "alpha_preserved": True,
+                  "processing": "crop transparent margins to alpha bounds, then scale proportionally to fit within 512x512 using Lanczos"
+              }
+          }
+          (dest / "image-optimization.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          readme = "\n".join([
+              "# Female Novice Adventurer", "",
+              "Gemini 產生的新手冒險者立繪。原始圖與遊戲用縮小版分開保存。", "",
+              "## 檔案", "",
+              "| 用途 | 檔案 | 尺寸 | 大小 |",
+              "|---|---|---:|---:|",
+              f"| 原始母檔 | [novice_adventurer_female_original.png](./source/novice_adventurer_female_original.png) | {im.width} × {im.height} px | {original_out.stat().st_size:,} bytes |",
+              f"| 遊戲用縮小版 | [novice_adventurer_female.png](./novice_adventurer_female.png) | {cropped.width} × {cropped.height} px | {game_out.stat().st_size:,} bytes |",
+              "", "## 處理方式", "",
+              "- 保留原始 RGBA PNG 母檔，不覆寫。",
+              "- 縮小版先依 Alpha 可見範圍裁掉透明留白，再等比例縮放，最長邊不超過 512 px。",
+              "- 保留透明背景，不轉成 JPG。",
+              "- 詳細尺寸、檔案大小與裁切範圍見 [image-optimization.json](./image-optimization.json)。", ""
+          ])
+          (dest / "README.md").write_text(readme, encoding="utf-8")
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Commit archived images to feature branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.req.outputs.destination_folder }}"
+          git commit -m "assets: archive and optimize female novice adventurer portrait"
+          git push origin HEAD:feature/ai-first-game
