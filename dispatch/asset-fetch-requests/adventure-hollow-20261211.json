@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "target_branch": "feature/ai-first-game",
+  "asset_dir": "assets/second-game-candidates/adventure-hollow",
+  "source_page": "https://chiewaters.itch.io/adventure-hollow-free-starter-pack-35",
+  "requested_action": "download_original_zip_extract_and_build_readme_preview"
+}
