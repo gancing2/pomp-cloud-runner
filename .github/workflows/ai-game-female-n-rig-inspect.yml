@@ -1,0 +1,201 @@
+name: AI-Game — Inspect Female N Rig Assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/rig-asset-requests/female-n-v1.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: female-n-rig-asset-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Validate request
+        id: request
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="dispatch/rig-asset-requests/female-n-v1.json"
+          test -f "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .source_branch == "asset-inbox" and
+            .source_directory == "uploads/Gemini_Female_V1" and
+            .target_branch == "experiment/2d-skeletal-prototype" and
+            .output_directory == "prototypes/2d-skeletal/assets/female-n-v1"
+          ' "$request_file" >/dev/null
+          for key in source_branch source_directory target_branch output_directory; do
+            echo "$key=$(jq -r --arg k "$key" '.[$k]' "$request_file")" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Check out uploaded source assets
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.source_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out skeletal prototype
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.target_branch }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
+
+      - name: Inspect all RGBA assets and build contact sheet
+        env:
+          SOURCE_DIRECTORY: ${{ steps.request.outputs.source_directory }}
+          OUTPUT_DIRECTORY: ${{ steps.request.outputs.output_directory }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          import os, json, hashlib, math
+
+          src_dir = Path("source") / os.environ["SOURCE_DIRECTORY"]
+          out_dir = Path("target") / os.environ["OUTPUT_DIRECTORY"]
+          out_dir.mkdir(parents=True, exist_ok=True)
+          files = sorted(src_dir.glob("*.png"))
+          if not files:
+              raise SystemExit(f"No PNG assets found in {src_dir}")
+
+          records = []
+          tile_w, tile_h, label_h, gap = 180, 190, 34, 12
+          columns = 5
+          rows = math.ceil(len(files) / columns)
+          sheet = Image.new("RGB", (gap + columns * (tile_w + gap), gap + rows * (tile_h + label_h + gap)), (238, 240, 244))
+          draw = ImageDraw.Draw(sheet)
+          try:
+              font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10)
+              bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 11)
+          except OSError:
+              font = bold = ImageFont.load_default()
+
+          for index, path in enumerate(files):
+              im = Image.open(path)
+              if im.format != "PNG":
+                  raise SystemExit(f"Unexpected format: {path.name}")
+              rgba = im.convert("RGBA")
+              alpha = rgba.getchannel("A")
+              bbox = alpha.getbbox()
+              opaque = sum(1 for a in alpha.getdata() if a == 255)
+              transparent = sum(1 for a in alpha.getdata() if a == 0)
+              partial = rgba.width * rgba.height - opaque - transparent
+              records.append({
+                  "file": path.name,
+                  "source_bytes": path.stat().st_size,
+                  "dimensions_px": [rgba.width, rgba.height],
+                  "mode": im.mode,
+                  "alpha_bbox": list(bbox) if bbox else None,
+                  "opaque_pixels": opaque,
+                  "transparent_pixels": transparent,
+                  "partial_alpha_pixels": partial,
+                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest()
+              })
+
+              col, row = index % columns, index // columns
+              x, y = gap + col * (tile_w + gap), gap + row * (tile_h + label_h + gap)
+              draw.text((x, y), path.name[:25], fill=(25, 32, 45), font=bold)
+              draw.text((x, y + 15), f"{rgba.width}x{rgba.height} | {path.stat().st_size/1024/1024:.2f} MiB", fill=(70, 78, 90), font=font)
+              bg = Image.new("RGBA", rgba.size, (235,235,235,255))
+              checker = ImageDraw.Draw(bg)
+              tile = max(8, min(rgba.size) // 12)
+              for yy in range(0, rgba.height, tile):
+                  for xx in range(0, rgba.width, tile):
+                      if ((xx // tile) + (yy // tile)) % 2:
+                          checker.rectangle((xx, yy, min(xx+tile-1,rgba.width-1), min(yy+tile-1,rgba.height-1)), fill=(205,205,205,255))
+              bg.alpha_composite(rgba)
+              thumb = bg.convert("RGB")
+              thumb.thumbnail((tile_w, tile_h), Image.Resampling.LANCZOS)
+              sheet.paste(thumb, (x + (tile_w-thumb.width)//2, y + label_h + (tile_h-thumb.height)//2))
+
+          dimensions = sorted({tuple(r["dimensions_px"]) for r in records})
+          manifest = {
+              "status": "inspection_only",
+              "source_branch": "asset-inbox",
+              "source_directory": os.environ["SOURCE_DIRECTORY"],
+              "asset_count": len(records),
+              "total_source_bytes": sum(r["source_bytes"] for r in records),
+              "unique_canvas_dimensions_px": [list(x) for x in dimensions],
+              "all_assets_share_same_canvas": len(dimensions) == 1,
+              "assets": records,
+              "notes": [
+                  "Source PNG files are not modified.",
+                  "Contact sheet thumbnails are for visual review only; original canvas coordinates are preserved in the source files.",
+                  "No crop, resize, or lossy compression has been applied."
+              ]
+          }
+          (out_dir / "source-inspection.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          sheet.save(out_dir / "source-contact-sheet.png", optimize=True)
+          readme = [
+              "# Female N V1 — Rig Asset Source Inspection", "",
+              "> Inspection only. Original uploads remain unchanged in `asset-inbox/uploads/Gemini_Female_V1/`.", "",
+              f"- Assets: {len(records)}",
+              f"- Total source size: {manifest['total_source_bytes']/1024/1024:.2f} MiB",
+              f"- Canvas dimensions found: {', '.join(f'{w}×{h}' for w,h in dimensions)}",
+              f"- Shared canvas: {'yes' if len(dimensions)==1 else 'no — coordinate alignment needs review'}", "",
+              "## Contact sheet", "",
+              "![Source contact sheet](./source-contact-sheet.png)", "",
+              "## Machine-readable inspection", "",
+              "[source-inspection.json](./source-inspection.json)", "",
+              "No source files were cropped, resized, recolored, or recompressed."
+          ]
+          (out_dir / "README.md").write_text("\n".join(readme) + "\n", encoding="utf-8")
+          print(json.dumps({
+              "asset_count": len(records),
+              "total_source_mib": round(manifest["total_source_bytes"]/1024/1024, 2),
+              "dimensions": [list(x) for x in dimensions],
+              "shared_canvas": len(dimensions) == 1,
+              "files": [r["file"] for r in records]
+          }, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: female-n-v1-source-inspection
+          path: target/${{ steps.request.outputs.output_directory }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit inspection report to prototype branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.request.outputs.output_directory }}/"
+          if git diff --cached --quiet; then
+            echo "Inspection report is already current."
+            exit 0
+          fi
+          git commit -m "assets(2d-skeletal): inspect female N rig source layers"
+          git fetch origin "${{ steps.request.outputs.target_branch }}"
+          git rebase "origin/${{ steps.request.outputs.target_branch }}"
+          git push origin "HEAD:${{ steps.request.outputs.target_branch }}"
