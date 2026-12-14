@@ -4,5 +4,6 @@
   "source_branch": "asset-inbox",
   "source_directory": "uploads/Gemini_Female_V1",
   "target_branch": "experiment/2d-skeletal-prototype",
-  "output_directory": "prototypes/2d-skeletal/assets/female-n-v1"
+  "output_directory": "prototypes/2d-skeletal/assets/female-n-v1",
+  "request_id": "female-n-v1-lossless-build-2026-12-14"
 }
