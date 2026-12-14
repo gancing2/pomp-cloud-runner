@@ -66,6 +66,12 @@ jobs:
       - name: Install Pillow
         run: python -m pip install --disable-pip-version-check Pillow
 
+      - name: Build lossless, pixel-verified derivatives
+        env:
+          FEMALE_N_SOURCE: source/${{ steps.request.outputs.source_directory }}
+          FEMALE_N_TARGET: target/${{ steps.request.outputs.output_directory }}
+        run: python runner/scripts/optimize_female_n_v1_lossless.py
+
       - name: Inspect all RGBA assets and build contact sheet
         env:
           SOURCE_DIRECTORY: ${{ steps.request.outputs.source_directory }}
