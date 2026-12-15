@@ -1,0 +1,60 @@
+name: Deploy 2D skeletal preview to Vercel
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "dispatch/vercel-deploy-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-2d-skeletal-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+
+      - name: Validate deployment request
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -E '^dispatch/vercel-deploy-requests/[A-Za-z0-9._-]+\.json$' | tail -n 1 || true)"
+          test -n "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .branch == "experiment/2d-skeletal-prototype" and
+            (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+          ' "$request_file" >/dev/null
+          echo "Validated deployment request for the approved skeletal prototype branch."
+          echo "commit=$(jq -r '.commit' "$request_file")" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger Vercel Deploy Hook
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$VERCEL_DEPLOY_HOOK_URL" ]]; then
+            echo "::error::Missing Actions secret VERCEL_DEPLOY_HOOK_URL in pomp-cloud-runner."
+            exit 1
+          fi
+          http_code="$(curl --silent --show-error --output "$RUNNER_TEMP/vercel-deploy-response.txt" --write-out '%{http_code}' --request POST "$VERCEL_DEPLOY_HOOK_URL")"
+          if [[ "$http_code" -lt 200 || "$http_code" -ge 300 ]]; then
+            echo "::error::Vercel Deploy Hook returned HTTP $http_code."
+            cat "$RUNNER_TEMP/vercel-deploy-response.txt"
+            exit 1
+          fi
+          echo "Vercel accepted the deployment trigger (HTTP $http_code)."
