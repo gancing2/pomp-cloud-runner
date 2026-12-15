@@ -46,7 +46,7 @@ jobs:
           token: ${{ secrets.AI_GAME_TOKEN }}
           path: ai-game
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Trigger Vercel deployment
         working-directory: ai-game
