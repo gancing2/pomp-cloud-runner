@@ -1,0 +1,67 @@
+name: AI-Game — Deploy 2D Skeletal Preview to Vercel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/vercel-deploy-requests/ai-game-2d-skeletal.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-2d-skeletal-vercel-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: runner
+          fetch-depth: 2
+
+      - name: Validate deployment request
+        id: request
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="dispatch/vercel-deploy-requests/ai-game-2d-skeletal.json"
+          test -f "$request_file"
+          jq -e '.schema_version == 1 and .repository == "gancing2/AI-Game" and .branch == "experiment/2d-skeletal-prototype" and (.commit_sha | type == "string" and test("^[0-9a-f]{40}$"))' "$request_file" >/dev/null
+          echo "branch=$(jq -r '.branch' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$(jq -r '.commit_sha' "$request_file")" >> "$GITHUB_OUTPUT"
+
+      - name: Check out requested AI-Game commit
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: ${{ steps.request.outputs.commit_sha }}
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: ai-game
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Trigger Vercel deployment
+        working-directory: ai-game
+        env:
+          TARGET_BRANCH: ${{ steps.request.outputs.branch }}
+          TARGET_SHA: ${{ steps.request.outputs.commit_sha }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin "refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
+          git merge-base --is-ancestor "$TARGET_SHA" "refs/remotes/origin/$TARGET_BRANCH"
+          if [ -z "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            echo "Missing runner repository secret: VERCEL_DEPLOY_HOOK_URL"
+            exit 1
+          fi
+          echo "Triggering Vercel hook for $TARGET_BRANCH at $TARGET_SHA"
+          curl --fail --silent --show-error --request POST "$VERCEL_DEPLOY_HOOK_URL"
