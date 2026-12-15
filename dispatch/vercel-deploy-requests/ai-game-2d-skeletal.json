@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "request_id": "ai-game-skeletal-preview-1.1.12",
+  "repository": "gancing2/AI-Game",
+  "branch": "experiment/2d-skeletal-prototype",
+  "commit_sha": "d6f71d7055b91342dc45662e854887376b46dd22"
+}
