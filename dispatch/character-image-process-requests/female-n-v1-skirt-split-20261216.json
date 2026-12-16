@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "repository": "gancing2/AI-Game",
+  "source_branch": "asset-inbox",
+  "source_folder": "uploads/Gemini_Female_V1",
+  "source_files": [
+    "pelvis_skirt_front.png",
+    "pelvis_skirt_back.png"
+  ],
+  "target_branch": "experiment/2d-skeletal-prototype",
+  "destination_folder": "prototypes/2d-skeletal/assets/female-n-v1"
+}
