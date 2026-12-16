@@ -1,0 +1,192 @@
+name: Assets — Split Female N skirt into front and back layers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dispatch/character-image-process-requests/female-n-v1-skirt-split-20261216.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-game-female-n-v1-skirt-split
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out runner request
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 2
+          path: runner
+
+      - name: Validate request
+        id: req
+        working-directory: runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          request_file="dispatch/character-image-process-requests/female-n-v1-skirt-split-20261216.json"
+          git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | grep -Fx "$request_file"
+          jq -e '
+            .schema_version == 1 and
+            .repository == "gancing2/AI-Game" and
+            .source_branch == "asset-inbox" and
+            .source_folder == "uploads/Gemini_Female_V1" and
+            .target_branch == "experiment/2d-skeletal-prototype" and
+            .destination_folder == "prototypes/2d-skeletal/assets/female-n-v1"
+          ' "$request_file" >/dev/null
+          echo "source_folder=$(jq -r '.source_folder' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "destination_folder=$(jq -r '.destination_folder' "$request_file")" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$(jq -r '.target_branch' "$request_file")" >> "$GITHUB_OUTPUT"
+
+      - name: Check out uploaded skirt images
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: asset-inbox
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out skeletal prototype branch
+        uses: actions/checkout@v4
+        with:
+          repository: gancing2/AI-Game
+          ref: experiment/2d-skeletal-prototype
+          token: ${{ secrets.AI_GAME_TOKEN }}
+          path: target
+          persist-credentials: true
+
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check "Pillow>=10,<13"
+
+      - name: Crop and losslessly optimize the two skirt layers
+        env:
+          SOURCE_FOLDER: ${{ steps.req.outputs.source_folder }}
+          DESTINATION_FOLDER: ${{ steps.req.outputs.destination_folder }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          import hashlib, json, os
+
+          source_dir = Path("source") / os.environ["SOURCE_FOLDER"]
+          dest = Path("target") / os.environ["DESTINATION_FOLDER"]
+          source_out = dest / "source"
+          optimized = dest / "optimized"
+          source_out.mkdir(parents=True, exist_ok=True)
+          optimized.mkdir(parents=True, exist_ok=True)
+          manifest_path = optimized / "manifest.json"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          canvas = (int(manifest["source_canvas"]["width"]), int(manifest["source_canvas"]["height"]))
+          old = next((x for x in manifest["layers"] if x["name"] == "pelvis_skirt"), None)
+          if old is None:
+              raise SystemExit("Active pelvis_skirt entry not found in manifest")
+          records = []
+          for name in ("pelvis_skirt_front", "pelvis_skirt_back"):
+              src = source_dir / f"{name}.png"
+              if not src.is_file():
+                  raise SystemExit(f"Missing uploaded source: {src}")
+              if src.stat().st_size == 0:
+                  raise SystemExit(f"Empty uploaded source: {src}")
+              with Image.open(src) as opened:
+                  if opened.format != "PNG":
+                      raise SystemExit(f"{src.name}: expected PNG, got {opened.format}")
+                  image = opened.convert("RGBA")
+              if image.size != canvas:
+                  raise SystemExit(f"{src.name}: expected canvas {canvas}, got {image.size}")
+              alpha = image.getchannel("A")
+              thresholded = alpha.point(lambda value: 255 if value >= 12 else 0)
+              bbox = thresholded.getbbox()
+              if bbox is None:
+                  raise SystemExit(f"{src.name}: empty visible alpha")
+              x0, y0, x1, y1 = bbox
+              x0, y0 = max(0, x0 - 10), max(0, y0 - 10)
+              x1, y1 = min(canvas[0], x1 + 10), min(canvas[1], y1 + 10)
+              crop = image.crop((x0, y0, x1, y1))
+
+              archived = source_out / src.name
+              archived.write_bytes(src.read_bytes())
+              out = optimized / f"{name}.webp"
+              crop.save(out, format="WEBP", lossless=True, method=6, exact=True)
+              with Image.open(out) as encoded:
+                  decoded = encoded.convert("RGBA")
+              if decoded.size != crop.size or ImageChops.difference(crop, decoded).getbbox() is not None:
+                  raise SystemExit(f"{name}: lossless WebP pixel verification failed")
+
+              def sha(path):
+                  h = hashlib.sha256()
+                  with path.open("rb") as f:
+                      for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  return h.hexdigest()
+
+              records.append({
+                  "name": name,
+                  "source_file": src.name,
+                  "file": f"{name}.webp",
+                  "source_sha256": sha(archived),
+                  "optimized_sha256": sha(out),
+                  "source_canvas": {"width": canvas[0], "height": canvas[1]},
+                  "offset": {"x": x0, "y": y0},
+                  "size": {"width": crop.width, "height": crop.height},
+                  "alpha_bbox_thresholded": [x0, y0, x1, y1],
+                  "source_size_bytes": archived.stat().st_size,
+                  "optimized_size_bytes": out.stat().st_size,
+                  "pixel_exact_after_decode": True,
+                  "replaces_layer": "pelvis_skirt"
+              })
+              print(f"OK {name}: offset=({x0},{y0}), size={crop.width}x{crop.height}, exact RGBA")
+
+          manifest["layers"] = [x for x in manifest["layers"] if x["name"] != "pelvis_skirt"] + records
+          manifest["layers"].sort(key=lambda x: x["name"])
+          (optimized / "pelvis_skirt.webp").unlink(missing_ok=True)
+          layers = manifest["layers"]
+          summary = manifest.setdefault("summary", {})
+          summary["layer_count"] = len(layers)
+          summary["nonempty_layer_count"] = sum(not x.get("empty", False) for x in layers)
+          summary["source_bytes"] = sum(int(x.get("source_size_bytes", 0)) for x in layers)
+          summary["optimized_bytes"] = sum(int(x.get("optimized_size_bytes", 0)) for x in layers)
+          summary["reduction_percent"] = round((1 - summary["optimized_bytes"] / summary["source_bytes"]) * 100, 2) if summary["source_bytes"] else 0
+          summary["all_nonempty_layers_pixel_exact"] = all(x.get("pixel_exact_after_decode", False) for x in layers if not x.get("empty", False))
+          manifest["version"] = int(manifest.get("version", 4)) + 1
+          manifest["split_replacement"] = {
+              "replaced_layer": "pelvis_skirt",
+              "new_layers": ["pelvis_skirt_back", "pelvis_skirt_front"],
+              "crop_policy": "alpha threshold 12, 10px padding, source-canvas coordinates preserved",
+              "verification": "both lossless WebP files decoded and compared pixel-for-pixel with their cropped RGBA sources"
+          }
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          readme = "\n".join([
+              "# Female N V1 — Lossless optimized layers",
+              "",
+              "- Original PNG layers are retained unchanged in the sibling source directory.",
+              "- Derivatives use lossless WebP; no rescale, recolor, or lossy compression.",
+              "- Every non-empty layer is decoded and compared against its cropped RGBA source before publishing.",
+              "- offset.x and offset.y restore each cropped image to the original shared source-canvas coordinates.",
+              "- The original pelvis_skirt layer has been superseded by pelvis_skirt_back and pelvis_skirt_front.",
+              "",
+              "See manifest.json for dimensions, offsets, hashes, and pixel-exact verification.",
+              ""
+          ])
+          (optimized / "README.md").write_text(readme, encoding="utf-8")
+          print(json.dumps({"version": manifest["version"], "summary": summary, "new_layers": records}, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Commit split skirt assets to skeletal prototype branch
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ steps.req.outputs.destination_folder }}"
+          git commit -m "assets: split female n skirt into front and back layers"
+          git push origin HEAD:experiment/2d-skeletal-prototype
